@@ -1109,6 +1109,7 @@ public:
   expr *mkrsect(expr *x, expr *y);
   expr *mkexpr(expr *x, expr *y);
   expr *mkexpr(expr *x, expr *y, expr *z);
+  void check_safe_symbol(const symbol& sym);
   expr *mksym_expr(string *s, int32_t tag = 0);
   expr *mkas_expr(string *s, expr *x);
   expr *mksimple_expr(OpStack *stk);

@@ -464,11 +464,11 @@ blank  [ \t\f\v\r]
     interp.error(*mylloc, "unmatched '--else' pragma");
     // We reset the error count here so that the parser doesn't gobble up the
     // following code, thinking that it is in error.
-    interp.nerrs--;
+    if (!interp.safe_armed) interp.nerrs--;
   } else if (interp.source_level <= 64 &&
 	     interp.else_stack[interp.source_level-1]) {
     interp.error(*mylloc, "double '--else' pragma");
-    interp.nerrs--;
+    if (!interp.safe_armed) interp.nerrs--;
   } else {
     if (interp.source_level <= 64)
       interp.else_stack[interp.source_level-1] = 1;
@@ -481,7 +481,7 @@ blank  [ \t\f\v\r]
   /* --endif pragma. */
   if (interp.source_level == 0) {
     interp.error(*mylloc, "unmatched '--endif' pragma");
-    interp.nerrs--;
+    if (!interp.safe_armed) interp.nerrs--;
   } else
     interp.source_level--;
   mylloc->step();
@@ -547,11 +547,11 @@ blank  [ \t\f\v\r]
 <srcoption>^"#!"[ \t]*"--else"([ \t]+"//".*)? {
   if (interp.source_level == 0) {
     interp.error(*mylloc, "unmatched '--else' pragma");
-    interp.nerrs--;
+    if (!interp.safe_armed) interp.nerrs--;
   } else if (interp.source_level <= 64 &&
 	     interp.else_stack[interp.source_level-1]) {
     interp.error(*mylloc, "double '--else' pragma");
-    interp.nerrs--;
+    if (!interp.safe_armed) interp.nerrs--;
   } else {
     if (interp.source_level <= 64)
       interp.else_stack[interp.source_level-1] = 1;
@@ -562,7 +562,7 @@ blank  [ \t\f\v\r]
 <srcoption>^"#!"[ \t]*"--endif"([ \t]+"//".*)? {
   if (interp.source_level == 0) {
     interp.error(*mylloc, "unmatched '--endif' pragma");
-    interp.nerrs--;
+    if (!interp.safe_armed) interp.nerrs--;
   } else if (--interp.source_level == interp.skip_level) {
     BEGIN(INITIAL);
   }
