@@ -1372,15 +1372,8 @@ void pure_set_interrupt_hook(int (*hook)(void))
   pure_interrupt_hook = hook;
 }
 
-/* Safe (sandboxed) mode, for a host that runs untrusted Pure code (a trusted
-   SQL procedural language, say). The host creates the interpreter with the
-   --safe flag, loads a curated prelude and whatever modules it trusts (calling
-   pure_safe_allow_using for each module an armed interpreter may still load by
-   name), then calls pure_safe_arm. From that point the interpreter refuses the
-   routes out of the language: extern declarations, inline C/C++/Fortran code,
-   eval and evalcmd, and using of native modules (lib:, bc:, dsp:) or modules
-   not on the allowlist. These return false/do nothing if the interpreter was
-   not created with --safe. */
+/* Safe mode; see runtime.h. */
+
 extern "C"
 int pure_is_safe(void)
 {
@@ -1433,7 +1426,7 @@ void pure_clear_exception(void)
 extern "C"
 pure_expr *pure_quoted_symbol(int32_t tag)
 {
-  assert(tag>0);
+  if (tag <= 0 || tag > interpreter::g_interp->symtab.nsyms()) return 0;
   return pure_const(tag);
 }
 
@@ -4208,12 +4201,14 @@ pure_interp *pure_create_interp(int argc, char *argv[])
   if (want_prelude) {
     // load the prelude if we can find it
     if (chkfile(prelude)) {
+      interp.safe_prelude = interp.safe;
       try { interp.run(prelude, false); } catch (err &e) {
 	cerr << "pure_create_interp: " << e.what() << endl;
 	delete _interp;
 	return 0;
       }
       interp.compile();
+      interp.safe_prelude = false;
     } else
       // Without the prelude even 1+1 stays unevaluated, which an embedding
       // host would otherwise only notice from its results.
@@ -8197,6 +8192,10 @@ pure_expr *pure_pointerval(pure_expr *x)
 {
   assert(x);
   if (is_thunk(x)) pure_force(x);
+  // In a safe interpreter, NULL is the only pointer a program can make.
+  if (interpreter::g_interp->safe && x->tag != EXPR::PTR &&
+      !(x->tag == EXPR::INT && x->data.i == 0))
+    return 0;
   switch (x->tag) {
   case EXPR::PTR:	return x;
   case EXPR::STR:	return pure_pointer(x->data.s);
@@ -8510,9 +8509,18 @@ pure_expr *bigint_sub(mpz_t x, mpz_t y)
   return u;
 }
 
+/* GMP aborts the process when it runs out of memory, so a safe interpreter
+   limits the size of a bigint (to 32 MB). */
+static inline void check_bigint_size(double bits)
+{
+  if (interpreter::g_interp->safe && bits > 268435456.0)
+    pure_throw(pure_symbol(pure_sym("malloc_error")));
+}
+
 extern "C"
 pure_expr *bigint_mul(mpz_t x, mpz_t y)
 {
+  check_bigint_size((double)mpz_sizeinbase(x, 2)+mpz_sizeinbase(y, 2));
   pure_expr *u = pure_bigint(0, 0);
   mpz_t& z = u->data.z;
   mpz_mul(z, x, y);
@@ -8544,6 +8552,8 @@ pure_expr *bigint_mod(mpz_t x, mpz_t y)
 extern "C"
 pure_expr *bigint_pow(mpz_t x, uint32_t y)
 {
+  if (mpz_cmpabs_ui(x, 1) > 0)
+    check_bigint_size((double)mpz_sizeinbase(x, 2)*y);
   pure_expr *u = pure_bigint(0, 0);
   mpz_t& z = u->data.z;
   mpz_pow_ui(z, x, y);
@@ -8554,6 +8564,7 @@ extern "C"
 pure_expr *bigint_shl(mpz_t x, int32_t y)
 {
   if (y < 0) return 0;
+  check_bigint_size((double)mpz_sizeinbase(x, 2)+y);
   pure_expr *u = pure_bigint(0, 0);
   mpz_t& z = u->data.z;
   mpz_mul_2exp(z, x, y);
@@ -8609,6 +8620,7 @@ pure_expr *bigint_gcd(mpz_t x, mpz_t y)
 extern "C"
 pure_expr *bigint_lcm(mpz_t x, mpz_t y)
 {
+  check_bigint_size((double)mpz_sizeinbase(x, 2)+mpz_sizeinbase(y, 2));
   pure_expr *u = pure_bigint(0, 0);
   mpz_t& z = u->data.z;
   mpz_lcm(z, x, y);

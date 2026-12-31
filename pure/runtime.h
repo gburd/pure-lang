@@ -752,21 +752,32 @@ void pure_clear_exception(void);
 
 void pure_set_interrupt_hook(int (*hook)(void));
 
-/* Safe (sandboxed) mode, for a host that runs untrusted Pure code. Create the
-   interpreter with the "--safe" argument. During setup the host loads a
-   curated prelude and the modules it trusts, calling pure_safe_allow_using for
-   each module name an armed interpreter may still load with a 'using' clause
-   (a bare name, resolved under the library path; no file path and no native
-   lib:/bc:/dsp: module). The host then calls pure_safe_arm. From that point
-   the interpreter refuses every route out of the language -- extern
-   declarations, inline code, eval and evalcmd, and using of native or
-   off-allowlist modules -- raising a Pure exception the host turns into an
-   error. The dangerous functions the prelude would otherwise bind (exit,
-   malloc, free, the raw pointer accessors, ...) are refused when the prelude
-   declares them, so they never reach their C function; a call to them stays an
-   unevaluated normal form. These functions are no-ops (returning 0) on an
-   interpreter that was not created with --safe. pure_is_safe reports whether
-   --safe is in effect. */
+/* Safe mode, for a host that runs Pure code it doesn't trust. Create the
+   interpreter with the "--safe" argument, load the modules you trust, call
+   pure_safe_allow_using for each module name that later code may still load
+   with a 'using' clause (a bare name, resolved under the library path), then
+   call pure_safe_arm. From then on extern declarations, inline code, eval,
+   evalcmd, and using of any other module, file or library fail.
+
+   The prelude only binds C functions from a fixed list (safe_externs in
+   interpreter.cc), and these check the kind of their arguments. NULL is the
+   only pointer a program can make. Functions which need others (exit, malloc,
+   get_byte, ref, sentry, blob, add_fundef, ...) are undefined, so calls to
+   them stay unevaluated.
+
+   What the host still has to take care of:
+   - Modules it loads can declare any C function apart from a few obvious ones,
+     and later code can call those functions with any arguments. Vet them; a
+     module which exports a function to free its objects isn't safe.
+   - Running time and memory aren't limited, except for the size of a bigint.
+     Use pure_set_interrupt_hook and pure_set_stack_limit, and limit the size
+     of the source: deeply nested source text takes quadratic time to parse,
+     and the parser doesn't call the interrupt hook.
+   - Printed closures and thunks show memory addresses.
+   This mode has been fuzzed, but it hasn't had an independent security review.
+
+   The functions below do nothing and return 0 if the interpreter wasn't
+   created with --safe. pure_is_safe tells whether it was. */
 
 int pure_is_safe(void);
 int pure_safe_arm(void);

@@ -726,14 +726,12 @@ public:
   bool pic;          // create position-independent code (batch compiler)
   bool strip;        // strip unused functions (batch compiler)
   bool restricted;   // restricted mode
-  bool safe;         // safe (sandboxed) mode, requested with --safe. It makes
-		     // the source option 'safe' true (so the prelude and
-		     // modules can guard dangerous externs with #! --if safe)
-		     // and lets the host load a curated prelude and an
-		     // allowlist of modules. The hard gates below do not fire
-		     // until the host arms them with pure_safe_arm(), which it
-		     // does after that trusted setup and before running any
-		     // untrusted Pure code.
+  bool safe;         // safe mode, requested with --safe (see runtime.h). It
+		     // also makes the source option 'safe' true. The host
+		     // loads the modules it trusts, then calls
+		     // pure_safe_arm() before it runs untrusted code.
+  bool safe_prelude; // the prelude of a safe interpreter is being loaded; only
+		     // the C functions in safe_externs (interpreter.cc) bind
   bool safe_armed;   // safe mode is armed: refuse extern declarations, inline
 		     // code, eval/evalcmd and using of native (lib:/bc:/dsp:)
 		     // or off-allowlist modules, so untrusted Pure code cannot

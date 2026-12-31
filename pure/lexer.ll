@@ -506,7 +506,7 @@ blank  [ \t\f\v\r]
       interp.compile(); interp.symbolic = flag;
     }
   } else if (opt == "checks") {
-    if (interp.checks != flag) {
+    if (interp.checks != flag && !interp.safe_armed) {
       interp.compile(); interp.checks = flag;
     }
   } else if (opt == "tc") {

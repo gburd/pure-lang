@@ -908,7 +908,7 @@ interpreter::interpreter(int _argc, char **_argv)
     eager_jit(false), interactive(false), debugging(false), texmacs(false),
     symbolic(true), checks(true), folding(true), consts(true),
     bigints(false), use_fastcc(true),
-    pic(*PURE_PIC), strip(true), restricted(false), safe(false), safe_armed(false),
+    pic(*PURE_PIC), strip(true), restricted(false), safe(false), safe_prelude(false), safe_armed(false),
     ttymode(false),
     override(false),
     stats(false), stats_mem(false), temp(0),  ps("> "), libdir(""),
@@ -935,7 +935,7 @@ interpreter::interpreter(int32_t nsyms, char *syms,
     eager_jit(false), interactive(false), debugging(false), texmacs(false),
     symbolic(true), checks(true), folding(true), consts(true),
     bigints(false), use_fastcc(true),
-    pic(*PURE_PIC), strip(true), restricted(true), safe(false), safe_armed(false), ttymode(false), override(false),
+    pic(*PURE_PIC), strip(true), restricted(true), safe(false), safe_prelude(false), safe_armed(false), ttymode(false), override(false),
     stats(false), stats_mem(false), temp(0), ps("> "), libdir(""),
     histfile("/.pure_history"), modname("pure"),
     interactive_mode(false), escape_mode(0),
@@ -12609,14 +12609,69 @@ Function *interpreter::declare_extern(void *fp, string name, string restype,
   return declare_extern(-1, name, restype, argtypes, varargs, fp);
 }
 
-/* Externs a safe (sandboxed) interpreter refuses, because they let Pure code
-   reach outside the language: process control and exec, raw memory and pointer
-   access, the filesystem, the environment, and signals. Matched by exact name
-   or by a dangerous prefix (the pointer_get_/pointer_put_ families, the exec
-   family). This is a denylist of the C functions the standard prelude and the
-   common modules bind; it is intentionally broad. The curated prelude a host
-   ultimately ships would not declare these at all -- see the safe-mode notes
-   in runtime.h. */
+/* The C functions the prelude may bind in a safe interpreter, with the kind of
+   value each argument must be. The prelude's own type checks can't be relied
+   on for this, since a program can call the externs directly (__C::...), and
+   a void* parameter takes a string, bigint, matrix or pointer alike.
+     s  string    z  bigint    0  only the NULL pointer
+     n  int, equal to the number of arguments that follow
+     .  no constraint (also for arguments past the end)
+   A function belongs here only if no arguments of these kinds make it access
+   memory it shouldn't, or reach outside the interpreter. */
+static const struct safe_extern { const char *name, *args; } safe_externs[] = {
+    {"string_chr", ""}, {"string_ord", "s"}, {"string_null", "s"},
+    {"string_size", "s"}, {"string_concat", "ss"}, {"string_char_at", "s"},
+    {"string_chars", "s"}, {"strcmp", "ss"}, {"string_substr", "s"},
+    {"string_index", "ss"}, {"string_concat_list", ""}, {"string_join", "s"},
+    {"string_split", "ss"}, {"bigint_neg", "z"}, {"bigint_not", "z"},
+    {"bigint_add", "zz"}, {"bigint_sub", "zz"}, {"bigint_mul", "zz"},
+    {"bigint_div", "zz"}, {"bigint_mod", "zz"}, {"bigint_shl", "z"},
+    {"bigint_shr", "z"}, {"bigint_and", "zz"}, {"bigint_or", "zz"},
+    {"bigint_cmp", "zz"}, {"bigint_gcd", "zz"}, {"bigint_lcm", "zz"},
+    {"bigint_pow", "z"}, {"pure_intval", ""}, {"pure_dblval", ""},
+    {"pure_bigintval", ""}, {"pure_pointerval", ""},
+    {"pure_pointer_equal", ""}, {"pure_get_tag", ""}, {"pure_check_tag", ""},
+    {"pure_pointer_tag", "s"}, {"pure_pointer_type", ""}, {"pure_str", ""},
+    {"__str__", ""}, {"val", ""}, {"eval", ""}, {"evalcmd", ""},
+    {"pure_throw", ""}, {"pure_force", ""}, {"same", ""}, {"typep", ""},
+    {"funp", ""}, {"lambdap", ""}, {"thunkp", ""}, {"symbolp", ""},
+    {"varp", ""}, {"nargs", ""}, {"arity", ""}, {"fixity", ""}, {"hash", ""},
+    {"pure_getsym", "s"}, {"pure_quoted_symbol", ""}, {"pure_sort", ""},
+    {"pure_int_seq", ""}, {"pure_double_seq", ""}, {"floor", ""},
+    {"ceil", ""}, {"__round", ""}, {"__trunc", ""}, {"pow", ""},
+    {"pure_matrix_columnsq", "n"}, {"matrix_type", ""}, {"matrix_size", ""},
+    {"matrix_dim", ""}, {"matrix_stride", ""}, {"matrix_elem_at", ""},
+    {"matrix_elem_at2", ""}, {"matrix_slice", ""}, {"matrix_double", ""},
+    {"matrix_complex", ""}, {"matrix_int", ""}, {"matrix_symbolic", ""},
+    {"pure_int_rowvect", ""}, {"pure_double_rowvect", ""},
+    {"pure_int_colvect", ""}, {"pure_double_colvect", ""},
+    {"matrix_diag", ""}, {"matrix_subdiag", ""}, {"matrix_supdiag", ""},
+    {"matrix_rows", ""}, {"matrix_columns", ""}, {"matrix_matcat", ""},
+    {"matrix_diagm", ""}, {"matrix_subdiagm", ""}, {"matrix_supdiagm", ""},
+    {"matrix_re", ""}, {"matrix_im", ""}, {"matrix_conj", ""},
+    {"matrix_redim", ""}, {"matrix_transpose", ""}, {"matrix_all", ""},
+    {"matrix_any", ""}, {"matrix_do", ""}, {"matrix_map", ""},
+    {"matrix_zipwith", ""}, {"matrix_zipwith3", ""}, {"matrix_filter", ""},
+    {"matrix_dropwhile", ""}, {"matrix_takewhile", ""}, {"matrix_foldl", ""},
+    {"matrix_foldl1", ""}, {"matrix_foldr", ""}, {"matrix_foldr1", ""},
+    {"matrix_scanl", ""}, {"matrix_scanl1", ""}, {"matrix_scanr", ""},
+    {"matrix_scanr1", ""}, {"matrix_from_double_array", "..0"},
+    {"matrix_from_complex_array", "..0"}, {"matrix_from_int_array", "..0"},
+    {"record_check", ""}, {"record_member", ""}, {"record_elem_at", ""},
+    {"record_update", ""}, {"record_delete", ""}, {"record_pack", ""},
+    {0, 0}
+};
+
+static const char *find_safe_extern(const string& name)
+{
+  for (const safe_extern *f = safe_externs; f->name; f++)
+    if (name == f->name) return f->args;
+  return 0;
+}
+
+/* Externs that are refused in the modules a host loads into a safe interpreter
+   after the prelude. This only catches obvious mistakes: such a module can
+   declare any other C function, so the host has to vet it. */
 static bool is_unsafe_extern(const string& name)
 {
   static const char *const exact[] = {
@@ -12628,11 +12683,11 @@ static bool is_unsafe_extern(const string& name)
     "read", "write", "remove", "unlink", "unlinkat", "rename", "renameat",
     "getenv", "setenv", "unsetenv", "putenv", "secure_getenv",
     "signal", "sigaction", "raise", "kill", "alarm",
-    "dlopen", "dlsym", "dlclose", "pointer_cast", "pointer",
+    "dlopen", "dlsym", "dlclose", "init_genrand_array",
     0
   };
   static const char *const prefix[] = {
-    "pointer_get_", "pointer_put_", "exec", "spawn", 0
+    "pointer_", "pure_pointer_cast", "matrix_to_", "exec", "spawn", 0
   };
   for (int i = 0; exact[i]; i++)
     if (name == exact[i]) return true;
@@ -12649,17 +12704,20 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
   // translate type names to LLVM types
   size_t n = argtypes.size();
   // Safe mode blocks the routes out of the language. Once armed (running
-  // untrusted code) every extern is refused with an error. During the trusted
-  // phase before arming, while the prelude and allowlisted modules load, the
-  // externs that breach the sandbox (process control, raw memory and pointer
-  // access, the filesystem, ...) are silently skipped, so they never bind to
-  // their C function; clearing a symbol later would not unbind an extern
-  // already in the JIT. The prelude functions built on them (get_byte, malloc,
-  // ...) are then left undefined in a safe interpreter, which is intended.
+  // untrusted code) every extern is refused with an error. Before that, the
+  // prelude's externs are silently skipped unless they are in safe_externs, so
+  // they never bind to their C function; clearing a symbol later would not
+  // unbind an extern already in the JIT. The prelude functions built on them
+  // (get_byte, malloc, ...) are then undefined, which is intended.
   if (safe_armed)
     throw err("extern is not allowed in safe mode");
-  if (safe && is_unsafe_extern(name))
-    return 0;
+  const char *safe_args = 0;
+  if (safe && !fp) {
+    if (safe_prelude) {
+      if (!(safe_args = find_safe_extern(name))) return 0;
+    } else if (is_unsafe_extern(name))
+      return 0;
+  }
   llvm::Type* type = named_type(restype);
   vector<llvm::Type*> argt(n);
   list<string>::const_iterator atype = argtypes.begin();
@@ -12888,6 +12946,27 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       b.CreateBr(skipbb);
       skipbb->insertInto(f);
       b.SetInsertPoint(skipbb);
+    }
+    if (safe && argtname[i] != "expr*" && is_pointer_type(argt[i])) {
+      // Reject values of the wrong kind before they are unboxed below.
+      char kind = (safe_args && i < strlen(safe_args)) ? safe_args[i] :
+	(argtname[i] == "char*" || argtname[i] == "int8*") ? 's' : '.';
+      Value *idx[2] = { Zero, Zero };
+      Value *tagv = gepLoad(b, ExprTy, x, mkidxs(idx, idx+2), "tag");
+      idx[1] = ValFldIndex;
+      Value *nullp = b.CreateIsNull
+	(gepLoad(b, PtrExprTy, b.CreateBitCast(x, PtrExprPtrTy, "ptrexpr"),
+		 mkidxs(idx, idx+2), "ptrval"));
+      Value *isptr = b.CreateICmpEQ(tagv, SInt(EXPR::PTR));
+      Value *chk =
+	kind == 's' ? b.CreateICmpEQ(tagv, SInt(EXPR::STR)) :
+	kind == 'z' ? b.CreateICmpEQ(tagv, SInt(EXPR::BIGINT)) :
+	kind == '0' ? b.CreateAnd(isptr, nullp) :
+	b.CreateNot(b.CreateAnd(isptr, nullp));
+      BasicBlock *kindbb = basic_block("kind");
+      b.CreateCondBr(chk, kindbb, failedbb);
+      kindbb->insertInto(f);
+      b.SetInsertPoint(kindbb);
     }
     // With opaque pointers all ptr types are identical, so check by name
     // for expr* first -- it must be a simple pass-through.
@@ -13418,6 +13497,12 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
 	unboxed[i] = b.CreateBitCast(unboxed[i], type);
     } else
       assert(0 && "invalid C type");
+    if (safe_args && i < strlen(safe_args) && safe_args[i] == 'n') {
+      BasicBlock *countbb = basic_block("count");
+      b.CreateCondBr(b.CreateICmpEQ(unboxed[i], SInt(n-i-1)), countbb, failedbb);
+      countbb->insertInto(f);
+      b.SetInsertPoint(countbb);
+    }
   }
   // For the debugger we create a little dummy environment which provides the
   // information about the external function that we need.

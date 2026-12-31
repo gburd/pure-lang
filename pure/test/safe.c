@@ -11,6 +11,7 @@
    Built and run by 'make check-safe'. Exits 0 on success. */
 
 #define _GNU_SOURCE
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,59 @@ static int reaches_c(const char *s)
   concrete = pure_is_int(r, &i) || pure_is_double(r, &d) ||
     pure_is_pointer(r, &p);
   return concrete;
+}
+
+/* Calls that must stay unevaluated: each would hand a C function a pointer, a
+   value of the wrong kind, or an index or size out of range. */
+static const char *const inert[] = {
+  "pointer 4096", "pointer 4096L", "pointer \"abc\"", "addr \"system\"",
+  "string NULL", "__C::strcmp NULL NULL", "val NULL",
+  "__C::bigint_add \"abc\" \"def\"", "__C::string_size {1,2,3}",
+  "__C::string_ord 12345678901234567890L", "__C::pure_getsym NULL",
+  "__C::matrix_elem_at {1.0,2.0} 100000000", "__C::matrix_elem_at {1,2} (-1)",
+  "__C::matrix_elem_at2 {1,2} 5000 5000", "__C::vector1 100000 a",
+  "__C::pure_quoted_symbol 99999999", "__C::bigint_shl 1L (-1)",
+  "dmatrix (-1,-1)", "imatrix (65536,65537)", "subdiag {1} (-2147483648)",
+  "sentry (\\_ -> 0) 1", "blob 1", "srandom_array {1} 100000000", 0
+};
+
+/* Calls that must fail with an exception instead of ending the process. */
+static const char *const fails[] = {
+  "subdiagmat {1.0} 2147483647", "rational inf", "1L<<2147483647",
+  "foldl (\\x _ -> x*x) 3L (1..60)", "ref 1",
+  "#! --nochecks\nd n = 1+d (n+1); d 0", 0
+};
+
+/* Host memory that safe code must not be able to read or write. */
+static char secret[] = "host-secret";
+static unsigned char target[4] = {1, 1, 1, 1};
+
+static void check_memory(void)
+{
+  char code[200], what[300];
+  const char *const *c;
+  pure_expr *r;
+  char *s;
+  snprintf(code, sizeof code, "string_dup (pointer %lldL)",
+	   (long long)(intptr_t)secret);
+  r = pure_eval(code);
+  s = r ? str(r) : 0;
+  check(!s || !strstr(s, secret), "armed: host memory cannot be read");
+  free(s);
+  snprintf(code, sizeof code, "byte_pointer (pointer %lldL) {66,67,68,69}",
+	   (long long)(intptr_t)target);
+  pure_eval(code);
+  check(target[0] == 1 && target[3] == 1,
+	"armed: host memory cannot be written");
+  for (c = inert; *c; c++) {
+    snprintf(what, sizeof what, "armed: inert: %s", *c);
+    check(evals_ok(*c) && !reaches_c(*c), what);
+  }
+  for (c = fails; *c; c++) {
+    snprintf(what, sizeof what, "armed: fails cleanly: %.60s", *c);
+    check(!evals_ok(*c), what);
+  }
+  check(evals_ok("1+1"), "armed: the interpreter still works");
 }
 
 int main(void)
@@ -117,6 +171,7 @@ int main(void)
   check(!reaches_c("malloc 8"), "armed: malloc does not reach the C function");
   check(!reaches_c("get_byte (sentry 0 0)"),
 	"armed: get_byte does not reach the C function");
+  check_memory();
   /* Reached here, so exit 1 above did not terminate the process. */
   check(1, "armed: the process survived calling exit");
 
