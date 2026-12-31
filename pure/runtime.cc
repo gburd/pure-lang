@@ -15937,13 +15937,15 @@ symbolic_scanl_loop
   if (num) {
     assert(num->size1 == 1);
     assert(num->size1 == out->size1);
-    num_elem_type *nump = reinterpret_cast<num_elem_type*>(num->data);
+    // skip the seed value, which the caller has already stored
+    num_elem_type *nump = reinterpret_cast<num_elem_type*>(num->data)+!init;
     for (size_t j=0; j<lasti*in->size2+lastj; ++j) {
         *(outp++) = to_expr(*(nump++)) ;
     }
   }
 
   *(outp++) = z;
+  if (in->size1 == 0 || in->size2 == 0) return;
   lastj++;
   if ((size_t)lastj>=in->size2) {
     lasti++;
@@ -16202,16 +16204,16 @@ symbolic_scanr_loop
   if (num) {
     assert(num->size1 == 1);
     assert(num->size1 == out->size1);
+    // skip the seed value, which the caller has already stored
     num_elem_type *nump =
-      reinterpret_cast<num_elem_type*>(num->data)+num->size2-1;
+      reinterpret_cast<num_elem_type*>(num->data)+num->size2-2+init;
 
-                         //        here we start at -2 because -1 was
-                         //vvvvvvv already set before calling
     for ( size_t j=num->size2-2+init; j>lasti*in->size2+lastj; --j )
         *(outp--) = to_expr(*(nump--));
   }
 
   *(outp--) = z;
+  if (in->size1 == 0 || in->size2 == 0) return;
   lastj--;
   if (lastj == -1) {
     lasti--;
@@ -16338,7 +16340,8 @@ pure_expr* matrix_scanr1( pure_expr *f, pure_expr *x )
   int32_t zi;
   Complex zc;
 
-  elem_type *p = reinterpret_cast<elem_type*>(xm->data+xm->size1*xm->size2-1);
+  elem_type *p = reinterpret_cast<elem_type*>(xm->data)+
+    (xm->size1-1)*xm->tda+xm->size2-1;
   pure_expr *z = to_expr(*p);
 
   if (from_expr(z,zd)) {
@@ -16575,7 +16578,6 @@ matrix_type* matrix_takewhile( pure_expr *p, pure_expr *x ) {
   goto done;
 
  exception:
-    pure_unref(p);
     pure_throw( pure_symbol(
       interpreter::g_interp->symtab.failed_cond_sym().f ) );
     return 0;
@@ -16625,7 +16627,6 @@ matrix_type* matrix_dropwhile( pure_expr *p, pure_expr *x ) {
   goto done;
 
  exception:
-    pure_unref(p);
     pure_throw( pure_symbol(
       interpreter::g_interp->symtab.failed_cond_sym().f ) );
     return 0;
@@ -16670,7 +16671,6 @@ bool matrix_all( pure_expr *p, pure_expr *x ) {
   return true;
 
   exception:
-    pure_unref(p);
     pure_throw( pure_symbol(
       interpreter::g_interp->symtab.failed_cond_sym().f ) );
     return false;
@@ -16696,7 +16696,6 @@ bool matrix_any( pure_expr *p, pure_expr *x ) {
   return false;
 
   exception:
-    pure_unref(p);
     pure_throw( pure_symbol(
       interpreter::g_interp->symtab.failed_cond_sym().f ) );
     return false;
