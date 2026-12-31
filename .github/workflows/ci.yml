@@ -16,8 +16,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
+      # configure requires LLVM >= 20.1. The lowest version the CI runner image
+      # (ubuntu-latest) can still install from apt.llvm.org is 21 (20 is not
+      # packaged for the current Ubuntu codename), so 21 is the floor tested
+      # here and 22 the ceiling.
       matrix:
-        llvm-version: [20, 21, 22]
+        llvm-version: [21, 22]
         compiler: [clang]
         runner: [ubuntu-latest]
         arch: [x86_64]
