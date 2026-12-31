@@ -120,12 +120,19 @@ typedef std::complex<double> Complex;
 
 #include "gsl_structs.h"
 
+/* Whether an n1 x n2 matrix of the largest element type (complex) has a size
+   in bytes that fits a size_t. */
+static inline bool matrix_size_ok(size_t n1, size_t n2)
+{
+  return n2 == 0 || n1 <= (size_t)-1/(2*sizeof(double))/n2;
+}
+
 static gsl_matrix*
 gsl_matrix_alloc(const size_t n1, const size_t n2)
 {
   gsl_block* block;
   gsl_matrix* m;
-  if (n1 == 0 || n2 == 0)
+  if (n1 == 0 || n2 == 0 || !matrix_size_ok(n1, n2))
     return 0;
   m = (gsl_matrix*)malloc(sizeof(gsl_matrix));
   if (m == 0)
@@ -235,7 +242,7 @@ gsl_matrix_complex_alloc(const size_t n1, const size_t n2)
 {
   gsl_block_complex* block;
   gsl_matrix_complex* m;
-  if (n1 == 0 || n2 == 0)
+  if (n1 == 0 || n2 == 0 || !matrix_size_ok(n1, n2))
     return 0;
   m = (gsl_matrix_complex*)malloc(sizeof(gsl_matrix_complex));
   if (m == 0)
@@ -346,7 +353,7 @@ gsl_matrix_int_alloc(const size_t n1, const size_t n2)
 {
   gsl_block_int* block;
   gsl_matrix_int* m;
-  if (n1 == 0 || n2 == 0)
+  if (n1 == 0 || n2 == 0 || !matrix_size_ok(n1, n2))
     return 0;
   m = (gsl_matrix_int*)malloc(sizeof(gsl_matrix_int));
   if (m == 0)
@@ -457,7 +464,7 @@ gsl_matrix_symbolic_alloc(const size_t n1, const size_t n2)
 {
   gsl_block_symbolic* block;
   gsl_matrix_symbolic* m;
-  if (n1 == 0 || n2 == 0)
+  if (n1 == 0 || n2 == 0 || !matrix_size_ok(n1, n2))
     return 0;
   m = (gsl_matrix_symbolic*)malloc(sizeof(gsl_matrix_symbolic));
   if (m == 0)
@@ -1523,6 +1530,16 @@ pure_expr *pure_cstring(char *s)
   return x;
 }
 
+/* Most callers fill in a new matrix without checking it, so a failed
+   allocation throws malloc_error. Without a handler (a direct call from the
+   host) there is nothing to catch it, and the caller gets 0. */
+template <class T> static inline T *check_matrix(T *m)
+{
+  if (!m && pure_have_handler())
+    pure_throw(pure_symbol(pure_sym("malloc_error")));
+  return m;
+}
+
 /* GSL doesn't really support empty matrices, so we fake them by allocating 1
    dummy row or column if the corresponding dimension is actually zero. */
 static inline gsl_matrix*
@@ -1531,12 +1548,12 @@ create_double_matrix(size_t nrows, size_t ncols)
   if (nrows == 0 || ncols == 0 ) {
     size_t nrows1 = (nrows>0)?nrows:1;
     size_t ncols1 = (ncols>0)?ncols:1;
-    gsl_matrix *m = gsl_matrix_calloc(nrows1, ncols1);
+    gsl_matrix *m = check_matrix(gsl_matrix_calloc(nrows1, ncols1));
     if (!m) return 0;
     m->size1 = nrows; m->size2 = ncols;
     return m;
   } else
-    return gsl_matrix_alloc(nrows, ncols);
+    return check_matrix(gsl_matrix_alloc(nrows, ncols));
 }
 
 static inline gsl_matrix_complex*
@@ -1545,12 +1562,12 @@ create_complex_matrix(size_t nrows, size_t ncols)
   if (nrows == 0 || ncols == 0 ) {
     size_t nrows1 = (nrows>0)?nrows:1;
     size_t ncols1 = (ncols>0)?ncols:1;
-    gsl_matrix_complex *m = gsl_matrix_complex_calloc(nrows1, ncols1);
+    gsl_matrix_complex *m = check_matrix(gsl_matrix_complex_calloc(nrows1, ncols1));
     if (!m) return 0;
     m->size1 = nrows; m->size2 = ncols;
     return m;
   } else
-    return gsl_matrix_complex_alloc(nrows, ncols);
+    return check_matrix(gsl_matrix_complex_alloc(nrows, ncols));
 }
 
 static inline gsl_matrix_int*
@@ -1559,12 +1576,12 @@ create_int_matrix(size_t nrows, size_t ncols)
   if (nrows == 0 || ncols == 0 ) {
     size_t nrows1 = (nrows>0)?nrows:1;
     size_t ncols1 = (ncols>0)?ncols:1;
-    gsl_matrix_int *m = gsl_matrix_int_calloc(nrows1, ncols1);
+    gsl_matrix_int *m = check_matrix(gsl_matrix_int_calloc(nrows1, ncols1));
     if (!m) return 0;
     m->size1 = nrows; m->size2 = ncols;
     return m;
   } else
-    return gsl_matrix_int_alloc(nrows, ncols);
+    return check_matrix(gsl_matrix_int_alloc(nrows, ncols));
 }
 
 static inline gsl_matrix_symbolic*
@@ -1573,12 +1590,12 @@ create_symbolic_matrix(size_t nrows, size_t ncols)
   if (nrows == 0 || ncols == 0 ) {
     size_t nrows1 = (nrows>0)?nrows:1;
     size_t ncols1 = (ncols>0)?ncols:1;
-    gsl_matrix_symbolic *m = gsl_matrix_symbolic_calloc(nrows1, ncols1);
+    gsl_matrix_symbolic *m = check_matrix(gsl_matrix_symbolic_calloc(nrows1, ncols1));
     if (!m) return 0;
     m->size1 = nrows; m->size2 = ncols;
     return m;
   } else
-    return gsl_matrix_symbolic_alloc(nrows, ncols);
+    return check_matrix(gsl_matrix_symbolic_alloc(nrows, ncols));
 }
 
 extern "C"
@@ -7824,7 +7841,7 @@ pure_expr *pure_int_seq(int32_t from, int32_t to, int32_t step)
     return 0;
   if ((step > 0 && from > to) || (step < 0 && from < to))
     return mk_nil();
-  int32_t count = (to-from)/step;
+  int64_t count = ((int64_t)to-from)/step;
   if (count < 0) count = 0;
   count++;
   pure_expr **xs = (pure_expr**)malloc(count*sizeof(pure_expr*));
@@ -7832,7 +7849,7 @@ pure_expr *pure_int_seq(int32_t from, int32_t to, int32_t step)
     pure_throw(pure_symbol(pure_sym("malloc_error")));
     return 0;
   }
-  for (int32_t i = 0; i < count; i++) {
+  for (int64_t i = 0; i < count; i++) {
     xs[i] = pure_int(from);
     from += step;
   }
@@ -7852,7 +7869,12 @@ pure_expr *pure_double_seq(double from, double to, double step)
     return mk_nil();
   else if (is_nan(step))
     return pure_listl(1, pure_double(from));
-  int32_t count = (int32_t)((to-from)/step+0.5);
+  double dcount = (to-from)/step+0.5;
+  if (dcount > INT32_MAX) {
+    pure_throw(pure_symbol(pure_sym("malloc_error")));
+    return 0;
+  }
+  int64_t count = (int64_t)dcount;
   if (count < 0) count = 0;
   count++;
   pure_expr **xs = (pure_expr**)malloc(count*sizeof(pure_expr*));
@@ -7860,7 +7882,7 @@ pure_expr *pure_double_seq(double from, double to, double step)
     pure_throw(pure_symbol(pure_sym("malloc_error")));
     return 0;
   }
-  for (int32_t i = 0; i < count; i++) {
+  for (int64_t i = 0; i < count; i++) {
     if ((step > 0.0 && from > to2) || (step < 0.0 && from < to2)) {
       count = i;
       break;
@@ -7880,7 +7902,7 @@ pure_expr *pure_int_rowvect(int32_t from, int32_t to, int32_t step)
     return 0;
   if ((step > 0 && from > to) || (step < 0 && from < to))
     return pure_int_matrix(create_int_matrix(1, 0));
-  int32_t count = (to-from)/step;
+  int64_t count = ((int64_t)to-from)/step;
   if (count < 0) count = 0;
   count++;
   size_t n = count;
@@ -7906,11 +7928,16 @@ pure_expr *pure_double_rowvect(double from, double to, double step)
     mat->data[0] = from;
     return pure_double_matrix(mat);
   }
-  int32_t count = (int32_t)((to-from)/step+0.5);
+  double dcount = (to-from)/step+0.5;
+  if (dcount > INT32_MAX) {
+    pure_throw(pure_symbol(pure_sym("malloc_error")));
+    return 0;
+  }
+  int64_t count = (int64_t)dcount;
   if (count < 0) count = 0;
   count++;
   double from1 = from;
-  for (int32_t i = 0; i < count; i++) {
+  for (int64_t i = 0; i < count; i++) {
     if ((step > 0.0 && from1 > to2) || (step < 0.0 && from1 < to2)) {
       count = i;
       break;
@@ -7933,7 +7960,7 @@ pure_expr *pure_int_colvect(int32_t from, int32_t to, int32_t step)
     return 0;
   if ((step > 0 && from > to) || (step < 0 && from < to))
     return pure_int_matrix(create_int_matrix(0, 1));
-  int32_t count = (to-from)/step;
+  int64_t count = ((int64_t)to-from)/step;
   if (count < 0) count = 0;
   count++;
   size_t n = count;
@@ -7959,11 +7986,16 @@ pure_expr *pure_double_colvect(double from, double to, double step)
     mat->data[0] = from;
     return pure_double_matrix(mat);
   }
-  int32_t count = (int32_t)((to-from)/step+0.5);
+  double dcount = (to-from)/step+0.5;
+  if (dcount > INT32_MAX) {
+    pure_throw(pure_symbol(pure_sym("malloc_error")));
+    return 0;
+  }
+  int64_t count = (int64_t)dcount;
   if (count < 0) count = 0;
   count++;
   double from1 = from;
-  for (int32_t i = 0; i < count; i++) {
+  for (int64_t i = 0; i < count; i++) {
     if ((step > 0.0 && from1 > to2) || (step < 0.0 && from1 < to2)) {
       count = i;
       break;
@@ -8252,6 +8284,7 @@ pure_expr *pure_bigintval(pure_expr *x)
 extern "C"
 pure_expr *pure_rational(double d)
 {
+  if (is_nan(d) || is_nan(d-d)) pure_sigfpe();
   pure_expr *u = pure_bigint(0, 0);
   pure_expr *v = pure_bigint(0, 0);
   mpz_t& x = u->data.z;
@@ -8520,6 +8553,7 @@ pure_expr *bigint_pow(mpz_t x, uint32_t y)
 extern "C"
 pure_expr *bigint_shl(mpz_t x, int32_t y)
 {
+  if (y < 0) return 0;
   pure_expr *u = pure_bigint(0, 0);
   mpz_t& z = u->data.z;
   mpz_mul_2exp(z, x, y);
@@ -8529,6 +8563,7 @@ pure_expr *bigint_shl(mpz_t x, int32_t y)
 extern "C"
 pure_expr *bigint_shr(mpz_t x, int32_t y)
 {
+  if (y < 0) return 0;
   pure_expr *u = pure_bigint(0, 0);
   mpz_t& z = u->data.z;
   mpz_fdiv_q_2exp(z, x, y);
@@ -10786,9 +10821,26 @@ bool matrix_check(pure_expr *x, uint32_t k, uint32_t l)
   }
 }
 
+/* Get the dimensions of a matrix; false if x isn't one. */
+static bool matrix_dims(pure_expr *x, size_t &n1, size_t &n2)
+{
+#define DIMS(type) \
+  { type *m = (type*)x->data.mat.p; n1 = m->size1; n2 = m->size2; return true; }
+  switch (x->tag) {
+  case EXPR::MATRIX:	DIMS(gsl_matrix_symbolic)
+  case EXPR::DMATRIX:	DIMS(gsl_matrix)
+  case EXPR::CMATRIX:	DIMS(gsl_matrix_complex)
+  case EXPR::IMATRIX:	DIMS(gsl_matrix_int)
+  default:		return false;
+  }
+#undef DIMS
+}
+
 extern "C"
 pure_expr *matrix_elem_at(pure_expr *x, int32_t _i)
 {
+  size_t n1, n2;
+  if (!matrix_dims(x, n1, n2) || _i < 0 || (size_t)_i >= n1*n2) return 0;
   switch (x->tag) {
   case EXPR::MATRIX: {
     gsl_matrix_symbolic *m = (gsl_matrix_symbolic*)x->data.mat.p;
@@ -10832,6 +10884,10 @@ pure_expr *matrix_elem_at(pure_expr *x, int32_t _i)
 extern "C"
 pure_expr *matrix_elem_at2(pure_expr *x, int32_t i, int32_t j)
 {
+  size_t n1, n2;
+  if (!matrix_dims(x, n1, n2) || i < 0 || j < 0 ||
+      (size_t)i >= n1 || (size_t)j >= n2)
+    return 0;
   switch (x->tag) {
   case EXPR::MATRIX: {
     gsl_matrix_symbolic *m = (gsl_matrix_symbolic*)x->data.mat.p;
@@ -10994,6 +11050,7 @@ pure_expr *matrix_diag(pure_expr *x)
 extern "C"
 pure_expr *matrix_subdiag(pure_expr *x, int32_t k)
 {
+  if (k == INT32_MIN) return 0;
   if (k<0) return matrix_supdiag(x, -k);
   switch (x->tag) {
   case EXPR::MATRIX: {
@@ -11043,6 +11100,7 @@ pure_expr *matrix_subdiag(pure_expr *x, int32_t k)
 extern "C"
 pure_expr *matrix_supdiag(pure_expr *x, int32_t k)
 {
+  if (k == INT32_MIN) return 0;
   if (k<0) return matrix_subdiag(x, -k);
   switch (x->tag) {
   case EXPR::MATRIX: {
@@ -11148,6 +11206,7 @@ pure_expr *matrix_diagm(pure_expr *x)
 extern "C"
 pure_expr *matrix_subdiagm(pure_expr *x, int32_t k)
 {
+  if (k == INT32_MIN) return 0;
   if (k<0) return matrix_supdiagm(x, -k);
   switch (x->tag) {
   case EXPR::MATRIX: {
@@ -11209,6 +11268,7 @@ pure_expr *matrix_subdiagm(pure_expr *x, int32_t k)
 extern "C"
 pure_expr *matrix_supdiagm(pure_expr *x, int32_t k)
 {
+  if (k == INT32_MIN) return 0;
   if (k<0) return matrix_subdiagm(x, -k);
   switch (x->tag) {
   case EXPR::MATRIX: {
@@ -12149,14 +12209,17 @@ pure_expr *matrix_from_int_array_nodup(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_double_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_double_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_double_matrix(create_double_matrix(n1, n2));
   if (!p)
     p = calloc(n1*n2, sizeof(double));
   else {
     void *q = malloc(n1*n2*sizeof(double));
+    if (!q) return 0;
     memcpy(q, p, n1*n2*sizeof(double));
     p = q;
   }
@@ -12180,14 +12243,17 @@ pure_expr *matrix_from_double_array(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_complex_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_complex_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_complex_matrix(create_complex_matrix(n1, n2));
   if (!p)
     p = calloc(2*n1*n2, sizeof(double));
   else {
     void *q = malloc(2*n1*n2*sizeof(double));
+    if (!q) return 0;
     memcpy(q, p, 2*n1*n2*sizeof(double));
     p = q;
   }
@@ -12213,14 +12279,17 @@ pure_expr *matrix_from_complex_array(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_int_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_int_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_int_matrix(create_int_matrix(n1, n2));
   if (!p)
     p = calloc(n1*n2, sizeof(int));
   else {
     void *q = malloc(n1*n2*sizeof(int));
+    if (!q) return 0;
     memcpy(q, p, n1*n2*sizeof(int));
     p = q;
   }
@@ -12401,14 +12470,17 @@ void *matrix_to_int_array(void *p, pure_expr *x)
 }
 
 extern "C"
-pure_expr *matrix_from_float_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_float_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_double_matrix(create_double_matrix(n1, n2));
   if (!p)
     p = calloc(n1*n2, sizeof(double));
   else {
     void *q = malloc(n1*n2*sizeof(double));
+    if (!q) return 0;
     float *p1 = (float*)p; double *q1 = (double*)q;
     for (size_t i = 0; i < n1*n2; i++) q1[i] = (double)p1[i];
     p = q;
@@ -12433,14 +12505,17 @@ pure_expr *matrix_from_float_array(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_complex_float_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_complex_float_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_complex_matrix(create_complex_matrix(n1, n2));
   if (!p)
     p = calloc(2*n1*n2, sizeof(double));
   else {
     void *q = malloc(2*n1*n2*sizeof(double));
+    if (!q) return 0;
     float *p1 = (float*)p; double *q1 = (double*)q;
     for (size_t i = 0; i < 2*n1*n2; i++) q1[i] = (double)p1[i];
     p = q;
@@ -12467,8 +12542,10 @@ pure_expr *matrix_from_complex_float_array(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_int64_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_int64_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   gsl_matrix_symbolic *mat = create_symbolic_matrix(n1, n2);
   if (!mat) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
@@ -12492,14 +12569,17 @@ pure_expr *matrix_from_int64_array(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_short_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_short_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_int_matrix(create_int_matrix(n1, n2));
   if (!p)
     p = calloc(n1*n2, sizeof(int));
   else {
     void *q = malloc(n1*n2*sizeof(int));
+    if (!q) return 0;
     short *p1 = (short*)p; int *q1 = (int*)q;
     for (size_t i = 0; i < n1*n2; i++) q1[i] = (int)p1[i];
     p = q;
@@ -12524,14 +12604,17 @@ pure_expr *matrix_from_short_array(uint32_t n1, uint32_t n2, void *p)
 }
 
 extern "C"
-pure_expr *matrix_from_byte_array(uint32_t n1, uint32_t n2, void *p)
+pure_expr *matrix_from_byte_array(uint32_t _n1, uint32_t _n2, void *p)
 {
+  const size_t n1 = _n1, n2 = _n2;
+  if (!matrix_size_ok(n1, n2)) return 0;
   if (n1 == 0 || n2 == 0) // empty matrix
     return pure_int_matrix(create_int_matrix(n1, n2));
   if (!p)
     p = calloc(n1*n2, sizeof(int));
   else {
     void *q = malloc(n1*n2*sizeof(int));
+    if (!q) return 0;
     int8_t *p1 = (int8_t*)p; int *q1 = (int*)q;
     for (size_t i = 0; i < n1*n2; i++) q1[i] = (int)p1[i];
     p = q;

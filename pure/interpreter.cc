@@ -7559,14 +7559,14 @@ expr interpreter::bsubst(expr x)
     else if (f.tag() == symtab.mult_sym().f)
       return expr(EXPR::INT, u*v);
     else if (f.tag() == symtab.div_sym().f) {
-      // catch division by zero
-      if (v == 0)
+      // catch division by zero and overflow
+      if (v == 0 || v == -1)
 	return x;
       else
 	return expr(EXPR::INT, u/v);
     } else if (f.tag() == symtab.mod_sym().f) {
-      // catch division by zero
-      if (v == 0)
+      // catch division by zero and overflow
+      if (v == 0 || v == -1)
 	return x;
       else
 	return expr(EXPR::INT, u%v);
@@ -14601,7 +14601,10 @@ Value *interpreter::builtin_codegen(expr x)
 	b.CreateRet(NullExprPtr);
 	okbb->insertInto(act_env().f);
 	b.SetInsertPoint(okbb);
-	return b.CreateSDiv(u, v);
+	// The smallest int divided by -1 overflows, which traps on x86.
+	Value *neg = b.CreateICmpEQ(v, SInt(-1));
+	Value *q = b.CreateSDiv(u, b.CreateSelect(neg, SInt(1), v));
+	return b.CreateSelect(neg, b.CreateNeg(q), q);
       }
     } else if (f.tag() == symtab.mod_sym().f) {
       // catch division by zero
@@ -14619,7 +14622,9 @@ Value *interpreter::builtin_codegen(expr x)
 	b.CreateRet(NullExprPtr);
 	okbb->insertInto(act_env().f);
 	b.SetInsertPoint(okbb);
-	return b.CreateSRem(u, v);
+	// As above; the remainder is 0 for both 1 and -1.
+	Value *neg = b.CreateICmpEQ(v, SInt(-1));
+	return b.CreateSRem(u, b.CreateSelect(neg, SInt(1), v));
       }
     } else {
       assert(0 && "error in type checker");

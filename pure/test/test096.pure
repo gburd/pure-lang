@@ -1,0 +1,27 @@
+
+// Matrix scans whose results change type half way, on empty matrices, and on
+// slices. These used to misplace the results and corrupt the heap.
+
+big x = case x>2 of b::int = b; _ = 0 end;
+g x y = if big y then a else y; h x y = if big x then a else x;
+k x y = if big y then y else a; kk x y = if big x then x else a;
+scans = [("scanl",f,z,scanl f z) | f = [g,k,(+),(\x y->a)]; z = [0,0.0,z0]] +
+  [("scanr",f,z,scanr f z) | f = [h,kk,(+),(\x y->a)]; z = [0,0.0,z0]] +
+  [("scanl1",f,(),scanl1 f) | f = [g,k,(+)]] + [("scanr1",f,(),scanr1 f) | f = [h,kk,(+)]];
+mats = [{1,2;3,4;5,6},{5,1,4,2},{1,2,3;4,5,6;7,8,9}!!(0..1,0..1),{1,2,3;4,5,6;7,8,9}!!(1..2,1..2),{1;2;3},{1},
+  {1.0,2.0;3.0,4.0},{b,1;2,c},{},imatrix (3,0),dmatrix (0,3)];
+bad = [(n,f,z,m,list (s m),s (list m)) | n,f,z,s = scans; m = mats; list (s m) ~== s (list m)];
+#scans*#mats, #bad, bad;
+cplx = {1+:2,3+:4;5+:6,7+:8};
+scanr1 (\x y->y) cplx, scanl1 (\x y->x) cplx;
+
+// The smallest int divided by -1 overflows; this trapped on x86.
+(-2147483647-1) div (-1), (-2147483647-1) mod (-1), map (\x -> 7 div x, 7 mod x) [-1,1,2];
+let n = -2147483647-1; let m = -1; n div m, n mod m;
+
+// Predicates which don't return an int throw failed_cond.
+catch id (all id {a}), catch id (any id {a}), catch id (takewhile id {a}),
+catch id (dropwhile id {a});
+
+// Integer ranges wider than 2^31.
+#rowvectorseq (-2147483647) 2147483647 1073741824;

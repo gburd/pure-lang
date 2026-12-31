@@ -1,0 +1,224 @@
+big x/*0:1*/ = case x/*0:1*/>2 of b/*0:*/ :: int = b/*0:*/; _/*0:*/ = 0 {
+  rule #0: b::int = b
+  rule #1: _ = 0
+  state 0: #0 #1
+	<var> state 1
+	<var>::int state 2
+  state 1: #1
+  state 2: #0 #1
+} end;
+g x/*0:01*/ y/*0:1*/ = if big y/*0:1*/ then a else y/*0:1*/;
+h x/*0:01*/ y/*0:1*/ = if big x/*0:01*/ then a else x/*0:01*/;
+k x/*0:01*/ y/*0:1*/ = if big y/*0:1*/ then y/*0:1*/ else a;
+kk x/*0:01*/ y/*0:1*/ = if big x/*0:01*/ then x/*0:01*/ else a;
+scans = catmap (\f/*0:1*/ -> listmap (\z/*0:1*/ -> "scanl",f/*1:1*/,z/*0:1*/,scanl f/*1:1*/ z/*0:1*/ {
+  rule #0: _ z = "scanl",f,z,scanl f z
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [0,0.0,z0] {
+  rule #0: _ f = listmap (\z -> "scanl",f,z,scanl f z) [0,0.0,z0]
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [g,k,(+),(\x/*0:01*/ y/*0:1*/ -> a {
+  rule #0: _ x y = a
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+})]+catmap (\f/*0:1*/ -> listmap (\z/*0:1*/ -> "scanr",f/*1:1*/,z/*0:1*/,scanr f/*1:1*/ z/*0:1*/ {
+  rule #0: _ z = "scanr",f,z,scanr f z
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [0,0.0,z0] {
+  rule #0: _ f = listmap (\z -> "scanr",f,z,scanr f z) [0,0.0,z0]
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [h,kk,(+),(\x/*0:01*/ y/*0:1*/ -> a {
+  rule #0: _ x y = a
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+})]+listmap (\f/*0:1*/ -> "scanl1",f/*0:1*/,(),scanl1 f/*0:1*/ {
+  rule #0: _ f = "scanl1",f,(),scanl1 f
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [g,k,(+)]+listmap (\f/*0:1*/ -> "scanr1",f/*0:1*/,(),scanr1 f/*0:1*/ {
+  rule #0: _ f = "scanr1",f,(),scanr1 f
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [h,kk,(+)];
+mats = [{1,2;3,4;5,6},{5,1,4,2},subseq2 {1,2,3;4,5,6;7,8,9} 0 1 0 1,subseq2 {1,2,3;4,5,6;7,8,9} 1 2 1 2,{1;2;3},{1},{1.0,2.0;3.0,4.0},{b,1;2,c},{},imatrix (3,0),dmatrix (0,3)];
+bad = catmap (\__v3__/*0:1*/ -> case __v3__/*0:1*/ of n/*0:01*/,f/*0:101*/,z/*0:1101*/,s/*0:111*/ = catmap (\m/*0:1*/ -> if list (s/*1:111*/ m/*0:1*/)~==s/*1:111*/ (list m/*0:1*/) then [(n/*1:01*/,f/*1:101*/,z/*1:1101*/,m/*0:1*/,list (s/*1:111*/ m/*0:1*/),s/*1:111*/ (list m/*0:1*/))] else [] {
+  rule #0: _ m = if list (s m)~==s (list m) then [(n,f,z,m,list (s m),s (list m))] else []
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) mats; _/*0:*/ = [] {
+  rule #0: n,f,z,s = catmap (\m -> if list (s m)~==s (list m) then [(n,f,z,m,list (s m),s (list m))] else []) mats
+  rule #1: _ = []
+  state 0: #0 #1
+	<var> state 1
+	<app> state 2
+  state 1: #1
+  state 2: #0 #1
+	<var> state 3
+	<app> state 5
+  state 3: #1
+	<var> state 4
+  state 4: #1
+  state 5: #0 #1
+	<var> state 6
+	, state 9
+  state 6: #1
+	<var> state 7
+  state 7: #1
+	<var> state 8
+  state 8: #1
+  state 9: #0 #1
+	<var> state 10
+  state 10: #0 #1
+	<var> state 11
+	<app> state 12
+  state 11: #1
+  state 12: #0 #1
+	<var> state 13
+	<app> state 15
+  state 13: #1
+	<var> state 14
+  state 14: #1
+  state 15: #0 #1
+	<var> state 16
+	, state 19
+  state 16: #1
+	<var> state 17
+  state 17: #1
+	<var> state 18
+  state 18: #1
+  state 19: #0 #1
+	<var> state 20
+  state 20: #0 #1
+	<var> state 21
+	<app> state 22
+  state 21: #1
+  state 22: #0 #1
+	<var> state 23
+	<app> state 25
+  state 23: #1
+	<var> state 24
+  state 24: #1
+  state 25: #0 #1
+	<var> state 26
+	, state 29
+  state 26: #1
+	<var> state 27
+  state 27: #1
+	<var> state 28
+  state 28: #1
+  state 29: #0 #1
+	<var> state 30
+  state 30: #0 #1
+	<var> state 31
+  state 31: #0 #1
+} end {
+  rule #0: _ __v3__ = case __v3__ of n,f,z,s = catmap (\m -> if list (s m)~==s (list m) then [(n,f,z,m,list (s m),s (list m))] else []) mats; _ = [] end
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) scans;
+{
+  rule #0: k x y = if big y then y else a
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}
+{
+  rule #0: g x y = if big y then a else y
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}
+{
+  rule #0: big x = case x>2 of b::int = b; _ = 0 end
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}
+{
+  rule #0: h x y = if big x then a else x
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}
+{
+  rule #0: kk x y = if big x then x else a
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}
+{
+  rule #0: scans = catmap (\f -> listmap (\z -> "scanl",f,z,scanl f z) [0,0.0,z0]) [g,k,(+),(\x y -> a)]+catmap (\f -> listmap (\z -> "scanr",f,z,scanr f z) [0,0.0,z0]) [h,kk,(+),(\x y -> a)]+listmap (\f -> "scanl1",f,(),scanl1 f) [g,k,(+)]+listmap (\f -> "scanr1",f,(),scanr1 f) [h,kk,(+)]
+  state 0: #0
+}
+{
+  rule #0: mats = [{1,2;3,4;5,6},{5,1,4,2},subseq2 {1,2,3;4,5,6;7,8,9} 0 1 0 1,subseq2 {1,2,3;4,5,6;7,8,9} 1 2 1 2,{1;2;3},{1},{1.0,2.0;3.0,4.0},{b,1;2,c},{},imatrix (3,0),dmatrix (0,3)]
+  state 0: #0
+}
+{
+  rule #0: bad = catmap (\__v3__ -> case __v3__ of n,f,z,s = catmap (\m -> if list (s m)~==s (list m) then [(n,f,z,m,list (s m),s (list m))] else []) mats; _ = [] end) scans
+  state 0: #0
+}
+#scans*#mats,#bad,bad;
+330,0,[]
+cplx = {1+:2,3+:4;5+:6,7+:8};
+{
+  rule #0: cplx = {1+:2,3+:4;5+:6,7+:8}
+  state 0: #0
+}
+scanr1 (\x/*0:01*/ y/*0:1*/ -> y/*0:1*/ {
+  rule #0: _ x y = y
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}) cplx,scanl1 (\x/*0:01*/ y/*0:1*/ -> x/*0:01*/ {
+  rule #0: _ x y = x
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}) cplx;
+{7.0+:8.0,7.0+:8.0,7.0+:8.0,7.0+:8.0},{1.0+:2.0,1.0+:2.0,1.0+:2.0,1.0+:2.0}
+(-2147483648) div (-1),(-2147483648) mod (-1),map (\x/*0:1*/ -> 7 div x/*0:1*/,7 mod x/*0:1*/ {
+  rule #0: _ x = 7 div x,7 mod x
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [-1,1,2];
+-2147483648,0,[(-7,0),(7,0),(3,1)]
+let n = -2147483648;
+let m = -1;
+n div m,n mod m;
+-2147483648,0
+catch id (all id {a}),catch id (any id {a}),catch id (takewhile id {a}),catch id (dropwhile id {a});
+failed_cond,failed_cond,failed_cond,failed_cond
+#rowvectorseq (-2147483647) 2147483647 1073741824;
+4
