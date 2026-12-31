@@ -39,16 +39,20 @@
 // Get rid of silly warnings in bison-generated position.hh.
 #pragma GCC diagnostic ignored "-Wparentheses"
 
+/* Normally an item after an erroneous one still runs. In an armed safe
+   interpreter that would let source which fails to compile define globals, so
+   there the error count is kept and nothing after the first error runs. */
+
 #define restricted_action(task,cleanup) \
   try { if (interp.nerrs == 0) {task;} else {cleanup;} } \
   catch (err &e) { error(yyloc, e.what()); } \
-  interp.nerrs = 0;
+  if (!interp.safe_armed) interp.nerrs = 0;
 
 #define action(task,cleanup) \
   try { if (interp.restricted) throw err("operation not implemented"); \
         else if (interp.nerrs == 0) {task;} else {cleanup;} } \
   catch (err &e) { error(yyloc, e.what()); } \
-  interp.nerrs = 0;
+  if (!interp.safe_armed) interp.nerrs = 0;
 
 #define parser_action(task,cleanup) \
   try { task; }	catch (err &e) { cleanup; error(yyloc, e.what()); YYERROR; }
@@ -238,8 +242,9 @@ source
 | source ';'
 | source item_pos
 | error ';'
-{ interp.nerrs = yyerrstatus_ = 0; interp.declare_op = false;
-  interp.symtab.clean_namespaces(); }
+{ interp.declare_op = false; interp.symtab.clean_namespaces();
+  if (interp.safe_armed) YYABORT;
+  interp.nerrs = yyerrstatus_ = 0; }
 ;
 
 /* Same as above for namespace scopes. This doesn't allow empty items. */
@@ -248,8 +253,9 @@ items
 : item_pos
 | items item_pos
 | error ';'
-{ interp.nerrs = yyerrstatus_ = 0; interp.declare_op = false;
-  interp.symtab.clean_namespaces(); }
+{ interp.declare_op = false; interp.symtab.clean_namespaces();
+  if (interp.safe_armed) YYABORT;
+  interp.nerrs = yyerrstatus_ = 0; }
 ;
 
 item_pos

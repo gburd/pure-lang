@@ -757,7 +757,10 @@ void pure_set_interrupt_hook(int (*hook)(void));
    pure_safe_allow_using for each module name that later code may still load
    with a 'using' clause (a bare name, resolved under the library path), then
    call pure_safe_arm. From then on extern declarations, inline code, eval,
-   evalcmd, and using of any other module, file or library fail.
+   evalcmd, and using of any other module, file or library fail. So does naming
+   a function in the __C namespace, or an extern which takes or returns a raw C
+   pointer. Parsing stops at the first error, so that source which doesn't
+   compile can't define anything after it.
 
    The prelude only binds C functions from a fixed list (safe_externs in
    interpreter.cc), and these check the kind of their arguments. NULL is the
@@ -767,14 +770,16 @@ void pure_set_interrupt_hook(int (*hook)(void));
 
    What the host still has to take care of:
    - Modules it loads can declare any C function apart from a few obvious ones,
-     and later code can call those functions with any arguments. Vet them; a
-     module which exports a function to free its objects isn't safe.
+     and later code can call those which don't pass raw C pointers, with any
+     arguments. Vet them; a function which takes an expr* or a matrix has to
+     check what it gets.
    - Running time and memory aren't limited, except for the size of a bigint.
      Use pure_set_interrupt_hook and pure_set_stack_limit, and limit the size
      of the source: deeply nested source text takes quadratic time to parse,
      and the parser doesn't call the interrupt hook.
    - Printed closures and thunks show memory addresses.
-   This mode has been fuzzed, but it hasn't had an independent security review.
+   This mode is hardening, not a security boundary. It has been fuzzed, but it
+   hasn't had an independent security review.
 
    The functions below do nothing and return 0 if the interpreter wasn't
    created with --safe. pure_is_safe tells whether it was. */

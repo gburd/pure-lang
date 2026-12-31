@@ -9296,6 +9296,7 @@ expr *interpreter::mksym_expr(string *s, int32_t tag)
   expr *x;
   const symbol &sym = symtab.checksym(*s);
   env::const_iterator it;
+  check_safe_symbol(sym);
   if (tag == 0) {
     if (*s == "_")
       // Return a new instance here, since the anonymous variable may have
@@ -12694,6 +12695,40 @@ static bool is_unsafe_extern(const string& name)
   for (int i = 0; prefix[i]; i++)
     if (name.compare(0, strlen(prefix[i]), prefix[i]) == 0) return true;
   return false;
+}
+
+/* The extern argument and result types armed code may pass. Anything else is
+   a C pointer, which Pure code could make point anywhere. A char* argument is
+   allowed because armed code can only pass a string to it (see the char*
+   marshalling in the extern wrapper). */
+static bool is_safe_extern_type(const string& t)
+{
+  static const char *const ok[] = {
+    "void", "bool", "char", "int8", "short", "int16", "int", "int32", "int64",
+    "long", "size_t", "float", "double", "char*", "int8*", "expr*", "matrix*",
+    "dmatrix*", "cmatrix*", "imatrix*", 0
+  };
+  for (int i = 0; ok[i]; i++)
+    if (t == ok[i]) return true;
+  return false;
+}
+
+/* Armed code may not name the core library's C functions directly: their
+   public wrappers check argument types and bounds, the functions don't. The
+   same goes for any extern that takes or returns a bare address. */
+void interpreter::check_safe_symbol(const symbol& sym)
+{
+  if (!safe_armed) return;
+  if (sym.s.compare(0, 5, "__C::") == 0)
+    throw err("symbol '"+sym.s+"' is not allowed in safe mode");
+  map<int32_t,ExternInfo>::const_iterator it = externals.find(sym.f);
+  if (it == externals.end()) return;
+  const ExternInfo& info = it->second;
+  bool ok = is_safe_extern_type(info.restype_name);
+  for (size_t i = 0; ok && i < info.argtype_names.size(); i++)
+    ok = is_safe_extern_type(info.argtype_names[i]);
+  if (!ok)
+    throw err("extern '"+sym.s+"' passes a raw pointer and is not allowed in safe mode");
 }
 
 Function *interpreter::declare_extern(int priv, string name, string restype,

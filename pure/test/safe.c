@@ -62,14 +62,19 @@ static int reaches_c(const char *s)
    value of the wrong kind, or an index or size out of range. */
 static const char *const inert[] = {
   "pointer 4096", "pointer 4096L", "pointer \"abc\"", "addr \"system\"",
-  "string NULL", "__C::strcmp NULL NULL", "val NULL",
-  "__C::bigint_add \"abc\" \"def\"", "__C::string_size {1,2,3}",
-  "__C::string_ord 12345678901234567890L", "__C::pure_getsym NULL",
-  "__C::matrix_elem_at {1.0,2.0} 100000000", "__C::matrix_elem_at {1,2} (-1)",
-  "__C::matrix_elem_at2 {1,2} 5000 5000", "__C::vector1 100000 a",
-  "__C::pure_quoted_symbol 99999999", "__C::bigint_shl 1L (-1)",
-  "dmatrix (-1,-1)", "imatrix (65536,65537)", "subdiag {1} (-2147483648)",
-  "sentry (\\_ -> 0) 1", "blob 1", "srandom_array {1} 100000000", 0
+  "string NULL", "val NULL", "dmatrix (-1,-1)", "imatrix (65536,65537)",
+  "subdiag {1} (-2147483648)", "sentry (\\_ -> 0) 1", "blob 1",
+  "srandom_array {1} 100000000", 0
+};
+
+/* The C functions behind the library, which code must not be able to name. */
+static const char *const hidden[] = {
+  "__C::strcmp NULL NULL", "__C::bigint_add \"abc\" \"def\"",
+  "__C::string_size {1,2,3}", "__C::string_ord 12345678901234567890L",
+  "__C::pure_getsym NULL", "__C::matrix_elem_at {1.0,2.0} 100000000",
+  "__C::matrix_elem_at {1,2} (-1)", "__C::matrix_elem_at2 {1,2} 5000 5000",
+  "__C::vector1 100000 a", "__C::pure_quoted_symbol 99999999",
+  "__C::bigint_shl 1L (-1)", 0
 };
 
 /* Calls that must fail with an exception instead of ending the process. */
@@ -104,11 +109,30 @@ static void check_memory(void)
     snprintf(what, sizeof what, "armed: inert: %s", *c);
     check(evals_ok(*c) && !reaches_c(*c), what);
   }
+  for (c = hidden; *c; c++) {
+    snprintf(what, sizeof what, "armed: refused: %s", *c);
+    check(!evals_ok(*c), what);
+  }
   for (c = fails; *c; c++) {
     snprintf(what, sizeof what, "armed: fails cleanly: %.60s", *c);
     check(!evals_ok(*c), what);
   }
   check(evals_ok("1+1"), "armed: the interpreter still works");
+}
+
+/* Evaluate s and return 1 if the result prints as want. */
+static int evals_to(const char *s, const char *want)
+{
+  pure_expr *r;
+  char *t;
+  int ok;
+  clear_lasterr();
+  r = pure_eval(s);
+  t = r ? str(r) : 0;
+  ok = t && strcmp(t, want) == 0;
+  if (!ok) printf("      %s gave %s, not %s\n", s, t ? t : "nothing", want);
+  free(t);
+  return ok;
 }
 
 int main(void)
@@ -124,6 +148,12 @@ int main(void)
   check(evals_ok("extern double sin(double); sin 0.0"),
 	"control: extern works");
   check(evals_ok("eval \"2*3\""), "control: eval works");
+  check(evals_to("double_matrix (1,2) (double_pointer NULL {1.0,2.0})",
+		 "{1.0,2.0}"), "control: a matrix is read from a pointer");
+  check(evals_to("extern int strlen(char*) = cstrlen; cstrlen {65,66,0}", "2"),
+	"control: a char* extern takes an int matrix");
+  check(evals_to("catch id (sentry (\\_ -> throw 7) \"x\" $$ 1)", "7"),
+	"control: a finalizer's exception reaches the handler");
   pure_delete_interp(plain);
 
   /* The sandbox. */
@@ -141,6 +171,13 @@ int main(void)
   /* Load math now, during the trusted phase: it declares its own externs
      (log, pure_rational, ...), which only a trusted load may do. */
   check(evals_ok("using math; 1%2"), "setup: load the math module");
+  /* A host module of the kind a host might load: one extern returns a real
+     address, one takes a raw pointer, one takes a string. */
+  check(evals_ok("extern void *aligned_alloc(size_t, size_t) = host_ptr;"
+		 " extern size_t strnlen(void*, size_t) = host_raw;"
+		 " extern int strlen(char*) = host_str;"
+		 " let hp = host_ptr 16 32; pointerp hp"),
+	"setup: declare host externs");
 
   check(pure_safe_arm() == 1, "arm the sandbox");
 
@@ -172,6 +209,59 @@ int main(void)
   check(!reaches_c("get_byte (sentry 0 0)"),
 	"armed: get_byte does not reach the C function");
   check_memory();
+
+  /* No address may be made up, and none may be read or written. */
+  check(!reaches_c("pointer 4096"), "armed: an int is not a pointer");
+  check(!reaches_c("pointer 4096L"), "armed: a bigint is not a pointer");
+  check(!reaches_c("pointer \"abc\""), "armed: a string is not a pointer");
+  check(!reaches_c("pointer {1,2,3}"), "armed: a matrix is not a pointer");
+  check(!reaches_c("pointer_cast \"char*\" 4096"),
+	"armed: pointer_cast makes no pointer");
+  check(evals_to("dmatrix (1,2)", "{0.0,0.0}"), "armed: zero matrices work");
+
+  /* The library's C functions are behind its public ones, which check. */
+  check(!evals_ok("__C::matrix_elem_at {1,2,3} 1"),
+	"armed: __C functions cannot be named");
+  check(evals_to("{1,2,3}!1", "2"), "armed: checked indexing works");
+  check(evals_to("split \",\" \"a,b\"", "[\"a\",\"b\"]"),
+	"armed: string functions work");
+
+  /* Code cannot redefine what other code uses, or go on after an error. */
+  evals_ok("add_vardef ('[leak1-->1])");
+  evals_ok("add_fundef ('[leak2-->1])");
+  evals_ok("(x + ; leak3 = 1; x)");
+  evals_ok("x when y = ; leak4 = 1; z end");
+  evals_ok("x + \"a\n; leak5 = 1");
+  evals_ok("\n#! --else\nleak6 = 1");
+  check(evals_to("[leak1,leak2,leak3,leak4,leak5,leak6]",
+		 "[leak1,leak2,leak3,leak4,leak5,leak6]"),
+	"armed: no global was defined behind the host's back");
+
+  /* A real address from a host extern can be neither used nor read. */
+  check(!evals_ok("host_ptr 16 32"), "armed: an extern returning a pointer is refused");
+  check(!evals_ok("host_raw \"abc\" 3"), "armed: an extern taking a pointer is refused");
+  check(evals_to("host_str \"abc\"", "3"), "armed: an extern taking a string works");
+  check(!reaches_c("host_str {1,2,3}"), "armed: a char* extern takes no int matrix");
+  check(!reaches_c("#(double_matrix (1,4) hp)"),
+	"armed: a matrix is not read from a real pointer");
+  check(reaches_c("#(double_matrix (1,4) NULL)"), "armed: a zero matrix is built");
+
+  /* A matrix that cannot be allocated is simply not built. */
+  check(!reaches_c("#(subdiagmat {1.0} 2147483647)"),
+	"armed: an impossible diagonal matrix is not built");
+  check(!reaches_c("#(dmatrix (2147483647,2147483647))"),
+	"armed: a matrix of 2^65 bytes is not built");
+  check(reaches_c("#(subdiagmat {1.0} 2)"),
+	"armed: a possible diagonal matrix is built");
+  check(!reaches_c("#(subdiag {1.0,2.0;3.0,4.0} (-2147483647-1))"),
+	"armed: subdiag of the smallest int returns");
+  check(evals_ok("1L >> (-2147483647-1)"),
+	"armed: a bigint shift by the smallest int returns");
+
+  /* sentry does not bind in a safe interpreter, so no finalizer can run. */
+  check(!reaches_c("sentry (\\_ -> throw 1) 1"),
+	"armed: sentry does not attach a finalizer");
+
   /* Reached here, so exit 1 above did not terminate the process. */
   check(1, "armed: the process survived calling exit");
 
