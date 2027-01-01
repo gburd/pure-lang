@@ -3386,7 +3386,7 @@ pure_expr* interpreter::run(int priv, const list<string> &sl,
   return result;
 }
 
-pure_expr *interpreter::runstr(const string& s)
+pure_expr *interpreter::runstr(const string& s, ostream *out)
 {
   // save local data
   bool l_compiling = compiling;
@@ -3403,6 +3403,7 @@ pure_expr *interpreter::runstr(const string& s)
   int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
   auto l_one_expr = one_expr;
+  ostream *l_output = output;
   // save global data
   uint8_t s_verbose = g_verbose;
   bool s_interactive = g_interactive;
@@ -3412,6 +3413,7 @@ pure_expr *interpreter::runstr(const string& s)
   swap_interpreters(this);
   // initialize
   nerrs = 0;
+  output = out;
   one_expr = any_source;
   source_level = skip_level = 0;
   source = ""; declare_op = false;
@@ -3446,6 +3448,7 @@ pure_expr *interpreter::runstr(const string& s)
   skip_level = l_skip_level;
   else_stack = l_else_stack;
   one_expr = l_one_expr;
+  output = l_output;
   nerrs = l_nerrs;
   source_s = l_source_s;
   srcdir = l_srcdir; srcabs = l_srcabs;
@@ -3466,7 +3469,7 @@ pure_expr *interpreter::parsestr(const string& s, bool eval)
 {
   // A pragma is not part of an expression and changes the interpreter. (The
   // first line can't have one, since it starts with the escape character.)
-  if ((eval || safe_armed) && s.find("\n#!") != string::npos) {
+  if (s.find("\n#!") != string::npos) {
     errmsg = "pragma is not allowed in an expression\n"; errpos.clear();
     return 0;
   }
@@ -3485,6 +3488,7 @@ pure_expr *interpreter::parsestr(const string& s, bool eval)
   int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
   auto l_one_expr = one_expr;
+  ostream *l_output = output;
   // save global data
   uint8_t s_verbose = g_verbose;
   bool s_interactive = g_interactive;
@@ -3494,6 +3498,7 @@ pure_expr *interpreter::parsestr(const string& s, bool eval)
   swap_interpreters(this);
   // initialize
   nerrs = 0;
+  output = 0;
   one_expr = eval?eval_expr:parse_expr;
   source_level = skip_level = 0;
   source = ""; declare_op = false;
@@ -3549,6 +3554,7 @@ pure_expr *interpreter::parsestr(const string& s, bool eval)
   skip_level = l_skip_level;
   else_stack = l_else_stack;
   one_expr = l_one_expr;
+  output = l_output;
   nerrs = l_nerrs;
   source_s = l_source_s;
   srcdir = l_srcdir; srcabs = l_srcabs;
@@ -4930,7 +4936,13 @@ void interpreter::parse(expr *x)
 {
   last.clear(); checkfuns(*x);
   if (result) pure_free(result); result = 0;
-  pure_expr *res = const_value(rsubst(*x), true);
+  pure_expr *e = 0, *res = const_value_invoke(rsubst(*x), e, true);
+  if (e) {
+    ostringstream msg;
+    msg << "unhandled exception '" << e << "' while evaluating '" << *x << "'";
+    pure_free(e);
+    throw err(msg.str());
+  }
   if (!res) throw err("syntax error");
   result = pure_new(res);
   delete x;
@@ -13911,7 +13923,14 @@ pure_expr *interpreter::const_value_invoke(expr x, pure_expr*& e, bool quote)
     ec.sstk_sz = sz;
     return 0;
   } else {
-    pure_expr *res = const_value(x, quote);
+    pure_expr *res;
+    try {
+      res = const_value(x, quote);
+    } catch (err &) {
+      // expression too deep
+      pop_aframe(ec);
+      throw;
+    }
     // normal return
     pop_aframe(ec);
     return res;

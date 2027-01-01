@@ -158,6 +158,35 @@ static void test_eval_expr(void)
   if (e) pure_freenew(e);
 }
 
+/* A string that is evaluated or parsed while something else is must not run
+   interactive commands, and an exception must leave nothing half done. */
+static void test_nested(void)
+{
+  char *t;
+  pure_expr *r;
+  pure_eval("keep = 1;");
+  free(pure_evalcmd("val \"0\\nclear keep\";"));
+  free(pure_evalcmd("eval \"clear keep\";"));
+  check(expr_is("keep", "1"), "val and eval run no commands inside evalcmd");
+  t = pure_evalcmd("show keep");
+  check(t && strstr(t, "keep = 1"), "  but evalcmd itself does");
+  free(t);
+  check(expr_is("val \"0\\n#! --defined keep\"", 0) ||
+	expr_is("val \"0\\n#! --defined keep\"", "val \"0\\n#! --defined keep\""),
+	"val refuses a pragma");
+  clear_lasterr();
+  r = pure_val("{1,2;3}");
+  check(!r && *lasterr(), "pure_val reports an exception");
+  pure_eval("val \"{1,2;3}\"");
+  check(expr_is("1+1", "2"), "the interpreter works after that");
+  /* test_threads() hangs if the compile lock wasn't released. */
+#ifndef _WIN32
+  pure_eval("extern void swab(short*, short*, int);");
+  check(expr_is("m when m = {1,2}; swab m m 4 end", "{256,512}"),
+	"the last copy of a matrix passed twice is written back");
+#endif
+}
+
 /* A chain of && used to take time and memory exponential in its length. In the
    body of a function it is in tail position, which is compiled differently. */
 static void test_long_chain(void)
@@ -299,6 +328,7 @@ int main(void)
   f = pure_new(pure_symbol(pure_sym("double_all")));
   test_exceptions(h);
   test_eval_expr();
+  test_nested();
   test_long_chain();
   test_interrupt();
   test_stack();

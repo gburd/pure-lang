@@ -912,8 +912,9 @@ public:
      string. No error messages will be printed, instead any errors reported
      during the most recent invokation of this method are available in
      errmsg. parsestr works like runstr, but only accepts a single expression,
-     which it returns as is, or evaluates if eval is set. */
-  pure_expr *runstr(const string& source);
+     which it returns as is, or evaluates if eval is set. Interactive commands
+     are only executed if runstr gets a stream for their output. */
+  pure_expr *runstr(const string& source, ostream *out = 0);
   pure_expr *parsestr(const string& source, bool eval = false);
 
   // Set while parsestr is parsing. Nothing but a single expression may run

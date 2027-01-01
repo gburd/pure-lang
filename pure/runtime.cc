@@ -3882,13 +3882,10 @@ char *pure_evalcmd(const char *s)
 {
   assert(s);
   interpreter& interp = *interpreter::g_interp;
-  ostream *l_output = interp.output;
   ostringstream sout;
   interp.errmsg.clear(); interp.errpos.clear();
-  interp.output = &sout;
-  pure_expr *res = interp.runstr(string(s));
+  pure_expr *res = interp.runstr(string(s), &sout);
   interp.result = 0;
-  interp.output = l_output;
   if (res)
     pure_free_internal(res);
   if (!interp.errmsg.empty() || sout.str().empty())
@@ -5559,8 +5556,12 @@ void *pure_get_matrix_vector_double(pure_expr *x)
 static void free_cvectors(interpreter& interp, size_t n)
 {
   list<cvector_data>& cvector_temps = interp.cvector_temps;
-  while (cvector_temps.size() > n) {
-    cvector_data *t = &cvector_temps.back();
+  if (cvector_temps.size() <= n) return;
+  // Go in the order of the arguments. If the same matrix was passed twice, the
+  // last copy is the one that counts.
+  list<cvector_data>::iterator first = cvector_temps.end();
+  for (size_t i = cvector_temps.size(); i > n; i--) --first;
+  for (list<cvector_data>::iterator t = first; t != cvector_temps.end(); t++) {
     if (t->v) {
       if (t->x && t->ty) {
 	if (t->vdata) {
@@ -5586,8 +5587,8 @@ static void free_cvectors(interpreter& interp, size_t n)
       }
       if (!t->x || pure_get_matrix_data(t->x) != t->v) free(t->v);
     }
-    cvector_temps.pop_back();
   }
+  cvector_temps.erase(first, cvector_temps.end());
 }
 
 extern "C"
@@ -6234,10 +6235,20 @@ pure_expr *pure_call(pure_expr *x)
 
 static pure_expr *pure_force_internal(pure_expr *x);
 
-extern "C"
-pure_expr *pure_forcex(pure_expr *x, pure_expr **_e)
+static pure_expr *try_force(pure_expr *x, pure_expr **_e)
 {
   pure_try_call(pure_force_internal(x));
+}
+
+extern "C"
+pure_expr *pure_forcex(pure_expr *x, pure_expr **e)
+{
+  // The value replaces the thunk, so x must stay alive meanwhile.
+  assert(x);
+  x->refc++;
+  pure_expr *res = try_force(x, e);
+  pure_unref_internal(x);
+  return res;
 }
 
 extern "C"
@@ -9110,14 +9121,11 @@ pure_expr *evalcmd(pure_expr *x)
   char *s;
   if (pure_is_cstring_dup(x, &s)) {
     interpreter& interp = *interpreter::g_interp;
-    ostream *l_output = interp.output;
     ostringstream sout;
     interp.errmsg.clear(); interp.errpos.clear();
-    interp.output = &sout;
-    pure_expr *res = interp.runstr(string(s));
+    pure_expr *res = interp.runstr(string(s), &sout);
     free(s);
     interp.result = 0;
-    interp.output = l_output;
     if (res)
       pure_free_internal(res);
     else if (!interp.errmsg.empty())
