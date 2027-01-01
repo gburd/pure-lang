@@ -14882,6 +14882,12 @@ bool interpreter::logical_tailcall(int32_t tag, uint32_t n, expr x,
 {
   if (n != 2 || (tag != symtab.or_sym().f && tag != symtab.and_sym().f))
     return false;
+  // The code size is quadratic in the length of a chain of these, since the
+  // second operand is compiled twice. Give up the tail call in a long chain.
+  int32_t f = tag; uint32_t len = 0;
+  for (expr y = x; n == 2 && (f == symtab.or_sym().f || f == symtab.and_sym().f);
+       y = y.xval2(), n = count_args(y, f))
+    if (++len > 16) return false;
   bool is_or = tag == symtab.or_sym().f;
   Env& e = act_env();
   Builder& b = act_builder();

@@ -158,13 +158,16 @@ static void test_eval_expr(void)
   if (e) pure_freenew(e);
 }
 
-/* A chain of && used to take time and memory exponential in its length. */
+/* A chain of && used to take time and memory exponential in its length. In the
+   body of a function it is in tail position, which is compiled differently. */
 static void test_long_chain(void)
 {
-  char s[40*5+2], *p = s;
+  char s[200*5+12], *p = s + sprintf(s, "chain x = ");
   int i;
-  for (i = 0; i < 40; i++) p += sprintf(p, "%s", i ? " && x" : "x");
-  check(pure_eval_expr(s) != 0, "a chain of 40 && compiles");
+  for (i = 0; i < 200; i++) p += sprintf(p, "%s", i ? " && x" : "x");
+  check(pure_eval_expr(s + 10) != 0, "a chain of 200 && compiles");
+  check(pure_eval(s) && expr_is("chain 1", "1") && expr_is("chain 0", "0"),
+	"  and in a function");
 }
 
 static void test_interrupt(void)
