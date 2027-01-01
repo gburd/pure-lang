@@ -1112,6 +1112,7 @@ namespace  BEGIN(xusing); return token::NAMESPACE;
     interp.error(*mylloc, msg);
     break;
   }
+  if (interp.safe && (int)yyleng > (int)k+64) yyless(k+64);
   while ((int)yyleng > (int)k+1 && yytext[yyleng-1] == ';') yyless(yyleng-1);
   mylloc_update();
   if (interp.declare_op) {
@@ -1153,6 +1154,9 @@ namespace  BEGIN(xusing); return token::NAMESPACE;
     yyless(2); mylloc_update();
     goto parse_comment; // comment starter
   }
+  // Every prefix of the run is looked up below, for each token in it, so a
+  // long run of brackets would take forever. No operator is this long.
+  if (interp.safe && yyleng > 64) yyless(64);
   while (yyleng > 1 && yytext[yyleng-1] == ';') yyless(yyleng-1);
   mylloc_update();
   if (interp.declare_op) {
