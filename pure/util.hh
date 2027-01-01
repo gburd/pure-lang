@@ -23,6 +23,13 @@
 #include <string.h>
 #include <string>
 
+/* For functions that must keep their stack frame out of their caller's. */
+#if defined(__GNUC__) || defined(__clang__)
+#define PURE_NOINLINE __attribute__((noinline))
+#else
+#define PURE_NOINLINE
+#endif
+
 /* TLS model for the runtime's hot per-thread state (see the comment on
    interpreter::g_interp). Platforms without ELF initial-exec TLS fall back
    to the compiler's default model.

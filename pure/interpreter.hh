@@ -1079,20 +1079,27 @@ public:
   void checkfuns(expr x, bool b = false);
   void checkvars(expr x, bool b = true);
   expr subst(const env& vars, expr x, uint8_t idx = 0);
+  PURE_NOINLINE expr subst_other(const env& vars, expr x, uint8_t idx);
   expr fsubst(const env& funs, expr x, uint8_t idx = 0);
+  PURE_NOINLINE expr fsubst_other(const env& funs, expr x, uint8_t idx);
   expr bsubst(expr x);
   expr csubst(expr x, bool quote = false);
+  PURE_NOINLINE expr csubst_other(expr x, bool quote);
   expr lcsubst(expr x);
   expr rsubst(expr x, bool quote = false);
   expr ifsubst(expr x);
   expr vsubst(expr x, int offs, int offs1, uint8_t idx = 0);
+  PURE_NOINLINE expr vsubst_other(expr x, int offs, int offs1, uint8_t idx);
   expr vsubst(expr x, int offs) { return vsubst(x, offs, offs, 0); }
   expr vsubst(expr x);
   expr macsubst(int32_t h, expr x, bool quote = false)
   { envstack estk; return macsubst(h, false, x, estk, 0, quote); }
   expr macsubst(int32_t h, bool trace, expr x, envstack& estk, uint8_t idx,
 		bool quote = false);
+  PURE_NOINLINE expr macsubst_other(int32_t h, bool trace, expr x, envstack& estk, uint8_t idx,
+		bool quote);
   expr varsubst(expr x, uint8_t offs, uint8_t offs1, uint8_t idx = 0);
+  PURE_NOINLINE expr varsubst_other(expr x, uint8_t offs, uint8_t offs1, uint8_t idx);
   expr varsubst(expr x, int offs) { return varsubst(x, offs, 0, 0); }
   expr macred(expr x, expr y, uint8_t idx = 0);
   expr macval(int32_t h, bool trace, expr x, envstack& estk, uint8_t idx);
@@ -1470,6 +1477,9 @@ private:
 		    expr lhs, expr rhs, pure_expr*& e,
 		    bool keep = false);
   llvm::Value *codegen(expr x, bool quote = false);
+  PURE_NOINLINE llvm::Value *app_codegen(expr x, bool quote);
+  PURE_NOINLINE llvm::Value *thunk_codegen(expr x, uint32_t n);
+  PURE_NOINLINE llvm::Value *other_codegen(expr x, bool quote);
   void toplevel_codegen(expr x, const rule *rp);
   llvm::Value *builtin_codegen(expr x);
   llvm::Value *matrix_codegen(expr x);
