@@ -33,8 +33,13 @@
    default on FreeBSD (LD_STATIC_TLS_EXTRA), 512 on glibc
    (glibc.rtld.optional_static_tls). So libpure keeps only a few words of
    state in TLS and puts everything else in per_thread<T> objects (below),
-   which take one pointer of TLS each. test/dlopen.c checks the size. */
-#if defined(__ELF__) && (defined(__GNUC__) || defined(__clang__))
+   which take one pointer of TLS each. test/dlopen.c checks the size.
+
+   musl has no such reserve and refuses to dlopen() the library then, so use
+   the default model there. (musl has no macro of its own, but it is the C
+   library on Linux that doesn't define __GLIBC__.) */
+#if defined(__ELF__) && (defined(__GNUC__) || defined(__clang__)) && \
+  !(defined(__linux__) && !defined(__GLIBC__))
 #define PURE_TLS_HOT __attribute__((tls_model("initial-exec")))
 #else
 #define PURE_TLS_HOT
