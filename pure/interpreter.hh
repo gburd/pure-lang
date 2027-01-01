@@ -1619,6 +1619,10 @@ public:
   list<char*> temps; // TLD
   list<cvector_data> cvector_temps; // TLD
 
+  // The number of entries on both lists (see pure_temps in runtime.h).
+  int64_t temps_mark() const
+  { return (int64_t)((uint64_t)cvector_temps.size()<<32 | (uint32_t)temps.size()); }
+
 private:
 
   static bool g_init;
@@ -1695,11 +1699,12 @@ public:
   // already has instead of looking it up again. A frame with count 0 is an
   // exception handler and is counted in e.nhandlers; the trampoline pushes
   // its frames with count 1, which leaves nhandlers alone.
-  static pure_aframe *push_aframe(pure_ectx& e, size_t sz, uint32_t count = 0)
+  pure_aframe *push_aframe(pure_ectx& e, size_t sz, uint32_t count = 0)
   {
     pure_aframe *a = get_aframe(e);
     assert(a); a->e = 0; a->sz = sz;
     a->fp = 0; a->n = a->m = 0; a->count = count; a->argv = 0;
+    a->temps = temps_mark();
     a->prev = e.astk; e.astk = a;
     if (count == 0) e.nhandlers++;
     return a;

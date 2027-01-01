@@ -949,6 +949,13 @@ bool pure_safe_typecheck(int32_t tag, pure_expr *x);
 char *pure_get_cstring(pure_expr *x);
 void pure_free_cstrings();
 
+/* Each extern call frees only the temporaries it made, since other externs
+   may be called before it returns. pure_temps() tells which temporaries exist
+   on entry, and pure_free_temps() frees all those made since then. */
+
+int64_t pure_temps();
+void pure_free_temps(int64_t mark);
+
 /* Convert a bigint expression to a pointer (mpz_t) or a 64 or 32 bit
    integer. This is used to marshall bigint arguments in the C interface. */
 
@@ -1050,6 +1057,7 @@ typedef struct _pure_aframe {
   uint32_t n, m;		// arg and environment counts
   pure_expr **argv;		// argument vector
   uint32_t count;		// trampoline counter
+  int64_t temps;		// temporaries of extern calls (pure_temps)
 } pure_aframe;
 
 /* NOTE: pure_throw() and pure_trap() are in the library API now. */

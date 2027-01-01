@@ -4819,14 +4819,19 @@ char *pure_get_cstring(pure_expr *x)
   return s;
 }
 
+static void free_cstrings(interpreter& interp, size_t n)
+{
+  list<char*>& temps = interp.temps;
+  while (temps.size() > n) {
+    my_strfree(temps.back());
+    temps.pop_back();
+  }
+}
+
 extern "C"
 void pure_free_cstrings()
 {
-  interpreter& interp = *interpreter::g_interp;
-  list<char*>& temps = interp.temps;
-  for (list<char*>::iterator t = temps.begin(); t != temps.end(); t++)
-    if (*t) my_strfree(*t);
-  temps.clear();
+  free_cstrings(*interpreter::g_interp, 0);
 }
 
 extern "C"
@@ -5529,13 +5534,11 @@ void *pure_get_matrix_vector_double(pure_expr *x)
   return v;
 }
 
-extern "C"
-void pure_free_cvectors()
+static void free_cvectors(interpreter& interp, size_t n)
 {
-  interpreter& interp = *interpreter::g_interp;
   list<cvector_data>& cvector_temps = interp.cvector_temps;
-  for (list<cvector_data>::iterator t = cvector_temps.begin();
-       t != cvector_temps.end(); t++) {
+  while (cvector_temps.size() > n) {
+    cvector_data *t = &cvector_temps.back();
     if (t->v) {
       if (t->x && t->ty) {
 	if (t->vdata) {
@@ -5561,8 +5564,35 @@ void pure_free_cvectors()
       }
       if (!t->x || pure_get_matrix_data(t->x) != t->v) free(t->v);
     }
+    cvector_temps.pop_back();
   }
-  cvector_temps.clear();
+}
+
+extern "C"
+void pure_free_cvectors()
+{
+  free_cvectors(*interpreter::g_interp, 0);
+}
+
+/* The temporaries of an extern call are those on the two lists above the
+   counts on entry. pure_temps() packs the counts in one integer. */
+
+static void free_temps(interpreter& interp, uint64_t mark)
+{
+  free_cstrings(interp, (uint32_t)mark);
+  free_cvectors(interp, mark>>32);
+}
+
+extern "C"
+int64_t pure_temps()
+{
+  return interpreter::g_interp->temps_mark();
+}
+
+extern "C"
+void pure_free_temps(int64_t mark)
+{
+  free_temps(*interpreter::g_interp, mark);
 }
 
 extern "C"
@@ -6512,6 +6542,8 @@ the interpreter or visit https://agraef.github.io/pure-lang.\n\n";
     abort(); // no exception handler, bail out
   } else {
     ectx.astk->e = e;
+    // Free the temporaries of the extern calls that end here.
+    free_temps(interp, ectx.astk->temps);
     longjmp(ectx.astk->jmp, 1);
   }
 }

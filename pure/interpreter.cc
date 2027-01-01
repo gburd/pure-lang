@@ -789,6 +789,10 @@ void interpreter::init()
 		 "pure_get_cstring", "char*", 1, "expr*");
   declare_extern((void*)pure_free_cstrings,
 		 "pure_free_cstrings","void", 0);
+  declare_extern((void*)pure_temps,
+		 "pure_temps",      "int64",  0);
+  declare_extern((void*)pure_free_temps,
+		 "pure_free_temps", "void",   1, "int64");
   declare_extern((void*)pure_get_bigint,
 		 "pure_get_bigint",  "void*", 1, "expr*");
   declare_extern((void*)pure_get_int64,
@@ -12987,7 +12991,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       argtname[i] = *at;
   }
   // unbox arguments
-  bool temps = false, vtemps = false;
+  bool have_temps = false;
   size_t m = gt->getNumParams();
   for (size_t i = 0; i < n; i++) {
     Value *x = args[i];
@@ -13229,7 +13233,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       phi->addIncoming(ptrv, ptrbb);
       phi->addIncoming(sv, strbb);
       phi->addIncoming(matrixv, matrixbb);
-      unboxed[i] = phi; temps = true; vtemps = true;
+      unboxed[i] = phi; have_temps = true;
       if (type != CharPtrTy)
 	unboxed[i] = b.CreateBitCast(unboxed[i], type);
     } else if (argtname[i] == "short*" || argtname[i] == "int16*" ||
@@ -13296,7 +13300,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       PHINode *phi = phi_node(b, VoidPtrTy, 2);
       phi->addIncoming(ptrv, ptrbb);
       phi->addIncoming(matrixv, matrixbb);
-      unboxed[i] = b.CreateBitCast(phi, type); vtemps = true;
+      unboxed[i] = b.CreateBitCast(phi, type); have_temps = true;
     } else if (argtname[i] == "void**" || argtname[i] == "char**") {
       /* Conversion of symbolic vectors to void** and char**. */
       bool is_char = (argtname[i] == "char**");
@@ -13353,7 +13357,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       phi->addIncoming(ptrv, ptrbb);
       if (is_char) phi->addIncoming(matrixv, matrixbb);
       phi->addIncoming(smatrixv, smatrixbb);
-      unboxed[i] = b.CreateBitCast(phi, type); vtemps = true;
+      unboxed[i] = b.CreateBitCast(phi, type); have_temps = true;
     } else if (argtname[i] == "short**" || argtname[i] == "int16**" ||
 	       argtname[i] == "int**" || argtname[i] == "int32**" ||
 	       argtname[i] == "int64**" ||
@@ -13416,7 +13420,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       PHINode *phi = phi_node(b, VoidPtrTy, 2);
       phi->addIncoming(ptrv, ptrbb);
       phi->addIncoming(matrixv, matrixbb);
-      unboxed[i] = b.CreateBitCast(phi, type); vtemps = true;
+      unboxed[i] = b.CreateBitCast(phi, type); have_temps = true;
     } else if (argtname[i] == "matrix*" || argtname[i] == "dmatrix*" ||
 	       argtname[i] == "cmatrix*" || argtname[i] == "imatrix*") {
       BasicBlock *okbb = basic_block("ok");
@@ -13566,6 +13570,14 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       b.SetInsertPoint(countbb);
     }
   }
+  // Remember which temporaries exist on entry. Forcing an argument and the
+  // function itself may call other externs, and each call must only free the
+  // temporaries it made.
+  Value *temps = 0;
+  if (have_temps) {
+    Builder b0(bb, bb->begin());
+    temps = b0.CreateCall(module->getFunction("pure_temps"));
+  }
   // For the debugger we create a little dummy environment which provides the
   // information about the external function that we need.
   Env *e = 0;
@@ -13703,8 +13715,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
   } else
     assert(0 && "invalid C type");
   // free temporaries
-  if (temps) b.CreateCall(module->getFunction("pure_free_cstrings"));
-  if (vtemps) b.CreateCall(module->getFunction("pure_free_cvectors"));
+  if (temps) b.CreateCall(module->getFunction("pure_free_temps"), temps);
   if (debugging) {
     Function *f = module->getFunction("pure_debug_redn");
     assert(f);
@@ -13741,8 +13752,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
   failedbb->insertInto(f);
   b.SetInsertPoint(failedbb);
   // free temporaries
-  if (temps) b.CreateCall(module->getFunction("pure_free_cstrings"));
-  if (vtemps) b.CreateCall(module->getFunction("pure_free_cvectors"));
+  if (temps) b.CreateCall(module->getFunction("pure_free_temps"), temps);
   // As default, create a cbox for the function symbol and apply that to our
   // parameters. The cbox may be patched up later to become a Pure function.
   // In effect, this allows an external function to be augmented with Pure
