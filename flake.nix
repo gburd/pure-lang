@@ -23,8 +23,7 @@
       ];
 
       # LLVM major version to use (LLVM 20.1+ required for ORC JIT v2)
-      # Update to 22+ when available in nixpkgs
-      llvmVersion = 21;
+      llvmVersion = 23;
 
       # Helper to get the right LLVM packages
       getLlvmPackages = pkgs:
@@ -52,6 +51,7 @@
         packages = {
           default = mkPure pkgs;
           pure = mkPure pkgs;
+          pure-llvm21 = mkPureWith pkgs 21;
           pure-llvm22 = mkPureWith pkgs 22;
         };
 
