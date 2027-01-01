@@ -704,11 +704,13 @@ static inline void call_sentry(pure_expr *x)
   pure_expr *s = x->sy;
   if (s) {
     ++x->refc;
-    if (pure_have_handler())
+    if (pure_have_handler() && !host_stack_base)
       pure_freenew(pure_apply2(s, x));
     else {
       // With no handler left, an exception in the finalizer would abort the
-      // process, so it ends here.
+      // process. In an embedding host, which may free a value while Pure code
+      // further up the stack has a handler, it would skip the host's own
+      // frames. So it ends here.
       pure_expr *e = 0;
       pure_expr *y = pure_appx(s, x, &e);
       if (y)

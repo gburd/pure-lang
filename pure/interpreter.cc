@@ -205,6 +205,17 @@ void interpreter::debug_init()
   debug_skip = false;
 }
 
+/* The compiler's passes recurse over the source expression. One nested too
+   deeply for the stack is an error in the program, not a crash. */
+static inline void check_depth()
+{
+  char test;
+  if (interpreter::stackmax > 0 &&
+      interpreter::stackdir*(&test - interpreter::baseptr) >=
+      interpreter::stackmax)
+    throw err("expression too deep");
+}
+
 void interpreter::init()
 {
   {
@@ -4570,6 +4581,7 @@ int32_t headsym(expr x)
 
 void interpreter::build_env(env& vars, expr x)
 {
+  check_depth();
   assert(!x.is_null());
   if (x.astag() > 0) {
     const symbol& sym = symtab.sym(x.astag());
@@ -4592,6 +4604,7 @@ void interpreter::build_env(env& vars, expr x)
 
 void interpreter::compile(expr x)
 {
+  check_depth();
   if (x.is_null()) return;
   switch (x.tag()) {
   case EXPR::MATRIX: {
@@ -6694,6 +6707,7 @@ int32_t interpreter::rectify(int32_t f, bool b)
 
 expr interpreter::bind(env& vars, vinfo& vi, expr x, bool b, path p, bool a)
 {
+  check_depth();
   assert(!x.is_null());
   expr y;
   switch (x.tag()) {
@@ -6932,6 +6946,7 @@ bool interpreter::is_quoteargs(expr x)
 void interpreter::funsubstw(set<int32_t>& warned, bool ty_check,
 			    expr x, int32_t f, int32_t g, bool b)
 {
+  check_depth();
   if (x.is_null()) return;
   switch (x.tag()) {
   // constants:
@@ -7152,6 +7167,7 @@ void interpreter::checkfuns(expr x, bool b)
 
 void interpreter::checkvars(expr x, bool b)
 {
+  check_depth();
   switch (x.tag()) {
   case EXPR::VAR:
   case EXPR::FVAR:
@@ -7232,6 +7248,7 @@ void interpreter::checkvars(expr x, bool b)
 
 expr interpreter::subst(const env& vars, expr x, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
   if (x.astag() > 0)
     throw err("error in expression (misplaced \"as\" pattern)");
@@ -7371,6 +7388,7 @@ expr interpreter::subst(const env& vars, expr x, uint8_t idx)
 
 expr interpreter::fsubst(const env& funs, expr x, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   // constants:
@@ -7612,6 +7630,7 @@ expr interpreter::bsubst(expr x)
 
 expr interpreter::csubst(expr x, bool quote)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   // constants:
@@ -7767,6 +7786,7 @@ expr interpreter::csubst(expr x, bool quote)
 
 expr interpreter::lcsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   // constants:
@@ -7856,6 +7876,7 @@ expr interpreter::lcsubst(expr x)
 
 expr interpreter::rsubst(expr x, bool quote)
 {
+  check_depth();
   if (x.is_null()) return x;
   if (x.astag() > 0)
     throw err("error in expression (misplaced \"as\" pattern)");
@@ -7958,6 +7979,7 @@ static int32_t get3args(expr x, expr& y, expr& z, expr& t)
 
 expr interpreter::ifsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::WHEN: {
@@ -8008,6 +8030,7 @@ expr interpreter::ifsubst(expr x)
 
 expr interpreter::vsubst(expr x, int offs, int offs1, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::VAR:
@@ -8151,6 +8174,7 @@ expr interpreter::vsubst(expr x, int offs, int offs1, uint8_t idx)
 
 expr interpreter::vsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::VAR:
@@ -8870,6 +8894,7 @@ static inline int32_t sym_ttag(int32_t f)
 
 expr interpreter::tagsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::INT:
@@ -9155,6 +9180,7 @@ expr interpreter::macval(int32_t h, bool trace, expr x,
 expr interpreter::maceval(int32_t h, bool trace,
 			  expr x, envstack& estk, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   // matrix (Pure 0.47+):
@@ -11892,6 +11918,7 @@ void Env::pop()
 
 void Env::build_map(expr x)
 {
+  check_depth();
   // build the maps for a (rhs) expression
   assert(!x.is_null());
   switch (x.tag()) {
@@ -13854,6 +13881,7 @@ pure_expr *interpreter::const_value_invoke(expr x, pure_expr*& e, bool quote)
 
 pure_expr *interpreter::const_value(expr x, bool quote)
 {
+  check_depth();
   switch (x.tag()) {
   // constants:
   case EXPR::INT:
