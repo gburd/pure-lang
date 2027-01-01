@@ -72,6 +72,9 @@ static bool checkint(const char *s, string& msg);
 static string xsym(const string *ns, const string& s);
 
 static bool esc_mode = false;
+// State of the outer scanners while a nested one runs. That one may stop
+// anywhere, if its parser gives up after an error.
+static std::list< std::pair<int,bool> > outer_scanners;
 static string prefixes = ESCAPECHARS;
 
 /* Uncomment this to enable checking for interactive command names. This is
@@ -1280,7 +1283,6 @@ static void lex_input(const char *prompt, char *buf,
 bool
 interpreter::lex_begin(const string& fname, bool esc)
 {
-  esc_mode = false;
   yy_flex_debug = (verbose&verbosity::lexer) != 0 && !source_s;
   FILE *fp;
   if (source_s)
@@ -1293,6 +1295,8 @@ interpreter::lex_begin(const string& fname, bool esc)
   if (source_s || fp) {
     yyin = fp;
     yypush_buffer_state(yy_create_buffer(yyin, YY_BUF_SIZE));
+    outer_scanners.push_back(std::make_pair(YY_START, esc_mode));
+    esc_mode = false;
     BEGIN(esc?escape:INITIAL);
     return true;
   } else
@@ -1305,6 +1309,9 @@ interpreter::lex_end()
   if (!source_s && !source.empty() && yyin)
     fclose(yyin);
   yypop_buffer_state();
+  BEGIN(outer_scanners.back().first);
+  esc_mode = outer_scanners.back().second;
+  outer_scanners.pop_back();
 }
 
 #ifdef HAVE_LLVM_SUPPORT_RAW_OSTREAM_H

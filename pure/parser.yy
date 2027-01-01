@@ -243,7 +243,7 @@ source
 | source item_pos
 | error ';'
 { interp.declare_op = false; interp.symtab.clean_namespaces();
-  if (interp.safe_armed) YYABORT;
+  if (interp.safe_armed || interp.one_expr) YYABORT;
   interp.nerrs = yyerrstatus_ = 0; }
 ;
 
@@ -254,7 +254,7 @@ items
 | items item_pos
 | error ';'
 { interp.declare_op = false; interp.symtab.clean_namespaces();
-  if (interp.safe_armed) YYABORT;
+  if (interp.safe_armed || interp.one_expr) YYABORT;
   interp.nerrs = yyerrstatus_ = 0; }
 ;
 
@@ -271,8 +271,10 @@ item
   else delete $1; }
 | ESCAPE expr EOX
 { interp.loc = &yyloc;
-  if (!interp.tags) { restricted_action(interp.parse($2), delete $2); }
-  else delete $2;
+  if (interp.tags) delete $2;
+  else if (interp.one_expr == interpreter::eval_expr) {
+    restricted_action(interp.exec($2), delete $2);
+  } else { restricted_action(interp.parse($2), delete $2); }
   // We only parse a single expression in this mode, bail out.
   if (yychar > 0 && interp.nerrs == 0)
     error(yylloc, "syntax error, expected end of file");

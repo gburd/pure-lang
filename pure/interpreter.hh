@@ -911,10 +911,14 @@ public:
   /* This works like run() above, but takes the source directly from a
      string. No error messages will be printed, instead any errors reported
      during the most recent invokation of this method are available in
-     errmsg. parsestr works like runstr, but only parses a simple expression
-     and returns it as is. */
+     errmsg. parsestr works like runstr, but only accepts a single expression,
+     which it returns as is, or evaluates if eval is set. */
   pure_expr *runstr(const string& source);
-  pure_expr *parsestr(const string& source);
+  pure_expr *parsestr(const string& source, bool eval = false);
+
+  // Set while parsestr is parsing. Nothing but a single expression may run
+  // then, not even after a syntax error.
+  enum { any_source, parse_expr, eval_expr } one_expr = any_source;
 
   /* Evaluate a (compile time) expression and return the (runtime expression)
      result. Returns a null pointer if an exception occurred during the

@@ -1,0 +1,78 @@
+let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+let z = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
+c_strncmp a a (c_strlen a),c_strncmp a z (c_strlen z)<0;
+0,1
+c_strncmp a a ((c_strlen z+c_strlen z)&);
+0
+c_strncmp a a ((c_strlen z+c_strlen z+c_strlen z)&);
+0
+catch id (c_strncmp a a (throw (c_strlen z)&)),c_strncmp a a 64;
+32L,0
+t x/*0:01*/ y/*0:1*/ = x/*0:01*/&&y/*0:1*/,1;
+o x/*0:01*/ y/*0:1*/ = x/*0:01*/||y/*0:1*/,1;
+{
+  rule #0: t x y = x&&y,1
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}
+{
+  rule #0: o x y = x||y,1
+  state 0: #0
+	<var> state 1
+  state 1: #0
+	<var> state 2
+  state 2: #0
+}
+catmap (\x/*0:1*/ -> listmap (\y/*0:1*/ -> t x/*1:1*/ y/*0:1*/ {
+  rule #0: _ y = t x y
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [0,1,2,b1] {
+  rule #0: _ x = listmap (\y -> t x y) [0,1,2,b1]
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [0,1,2,a1];
+[(0,1),(0,1),(0,1),(0,1),(0,1),(1,1),(2,1),(b1,1),(0,1),(1,1),(2,1),(b1,1),(0,1),(a1,1),(a1,1),(a1&&b1,1)]
+catmap (\x/*0:1*/ -> listmap (\y/*0:1*/ -> o x/*1:1*/ y/*0:1*/ {
+  rule #0: _ y = o x y
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [0,1,2,b1] {
+  rule #0: _ x = listmap (\y -> o x y) [0,1,2,b1]
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}) [0,1,2,a1];
+[(0,1),(1,1),(2,1),(b1,1),(1,1),(1,1),(1,1),(1,1),(2,1),(2,1),(2,1),(2,1),(a1,1),(1,1),(2,1),(a1||b1,1)]
+g x/*0:1*/ = x/*0:1*/&&(h/*0*/ 3 with h y/*0:1*/ = y/*0:1*/+x/*1:1*/ {
+  rule #0: h y = y+x
+  state 0: #0
+	<var> state 1
+  state 1: #0
+} end)&&(x/*0:1*/||k/*0*/ x/*0:1*/ with k z/*0:1*/ = z/*0:1*/ {
+  rule #0: k z = z
+  state 0: #0
+	<var> state 1
+  state 1: #0
+} end),x/*0:1*/||(h/*0*/ 3 with h y/*0:1*/ = y/*0:1*/+x/*1:1*/ {
+  rule #0: h y = y+x
+  state 0: #0
+	<var> state 1
+  state 1: #0
+} end);
+{
+  rule #0: g x = x&&(h 3 with h y = y+x end)&&(x||k x with k z = z end),x||(h 3 with h y = y+x end)
+  state 0: #0
+	<var> state 1
+  state 1: #0
+}
+map g [0,1,2,a1];
+[(0,3),(1,1),(2,2),(a1&&3+a1&&(a1||a1),a1||3+a1)]
+val "1+2",val "(x + ; leak = 1; x)",leak;
+1+2,val "(x + ; leak = 1; x)",leak

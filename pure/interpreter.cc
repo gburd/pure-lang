@@ -3290,7 +3290,7 @@ pure_expr* interpreter::run(int priv, const string &_s,
   map< string, set<int32_t> > *l_search_namespaces = symtab.search_namespaces;
   bool l_symbolic = symbolic, l_checks = checks, l_folding = folding,
     l_consts = consts, l_bigints = bigints, l_use_fastcc = use_fastcc;
-  bool l_source_level = source_level, l_skip_level = skip_level;
+  int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
   // save global data
   uint8_t s_verbose = g_verbose;
@@ -3400,8 +3400,9 @@ pure_expr *interpreter::runstr(const string& s)
   map< string, set<int32_t> > *l_search_namespaces = symtab.search_namespaces;
   bool l_symbolic = symbolic, l_checks = checks, l_folding = folding,
     l_consts = consts, l_bigints = bigints, l_use_fastcc = use_fastcc;
-  bool l_source_level = source_level, l_skip_level = skip_level;
+  int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
+  auto l_one_expr = one_expr;
   // save global data
   uint8_t s_verbose = g_verbose;
   bool s_interactive = g_interactive;
@@ -3411,6 +3412,7 @@ pure_expr *interpreter::runstr(const string& s)
   swap_interpreters(this);
   // initialize
   nerrs = 0;
+  one_expr = any_source;
   source_level = skip_level = 0;
   source = ""; declare_op = false;
   source_s = s.c_str();
@@ -3443,6 +3445,7 @@ pure_expr *interpreter::runstr(const string& s)
   source_level = l_source_level;
   skip_level = l_skip_level;
   else_stack = l_else_stack;
+  one_expr = l_one_expr;
   nerrs = l_nerrs;
   source_s = l_source_s;
   srcdir = l_srcdir; srcabs = l_srcabs;
@@ -3459,8 +3462,14 @@ pure_expr *interpreter::runstr(const string& s)
   return result;
 }
 
-pure_expr *interpreter::parsestr(const string& s)
+pure_expr *interpreter::parsestr(const string& s, bool eval)
 {
+  // A pragma is not part of an expression and changes the interpreter. (The
+  // first line can't have one, since it starts with the escape character.)
+  if ((eval || safe_armed) && s.find("\n#!") != string::npos) {
+    errmsg = "pragma is not allowed in an expression\n"; errpos.clear();
+    return 0;
+  }
   // save local data
   bool l_compiling = compiling;
   bool l_interactive = interactive;
@@ -3473,8 +3482,9 @@ pure_expr *interpreter::parsestr(const string& s)
   map< string, set<int32_t> > *l_search_namespaces = symtab.search_namespaces;
   bool l_symbolic = symbolic, l_checks = checks, l_folding = folding,
     l_consts = consts, l_bigints = bigints, l_use_fastcc = use_fastcc;
-  bool l_source_level = source_level, l_skip_level = skip_level;
+  int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
+  auto l_one_expr = one_expr;
   // save global data
   uint8_t s_verbose = g_verbose;
   bool s_interactive = g_interactive;
@@ -3484,6 +3494,7 @@ pure_expr *interpreter::parsestr(const string& s)
   swap_interpreters(this);
   // initialize
   nerrs = 0;
+  one_expr = eval?eval_expr:parse_expr;
   source_level = skip_level = 0;
   source = ""; declare_op = false;
   string s1 = "\007"+s;
@@ -3537,6 +3548,7 @@ pure_expr *interpreter::parsestr(const string& s)
   source_level = l_source_level;
   skip_level = l_skip_level;
   else_stack = l_else_stack;
+  one_expr = l_one_expr;
   nerrs = l_nerrs;
   source_s = l_source_s;
   srcdir = l_srcdir; srcabs = l_srcabs;

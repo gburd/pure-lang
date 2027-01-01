@@ -122,6 +122,51 @@ static void test_exceptions(pure_expr *h)
   check(r && pure_is_int(r, &k) && k == 42, "normal calls still work");
 }
 
+/* Evaluate the single expression s; does it print as want (NULL: an error)? */
+static int expr_is(const char *s, const char *want)
+{
+  pure_expr *r = pure_eval_expr(s);
+  char *t = r ? str(r) : 0;
+  int ok = want ? t && strcmp(t, want) == 0 : !r && lasterr() && *lasterr();
+  if (!ok) printf("      %s gave %s\n", s, t ? t : "an error");
+  free(t);
+  if (r) pure_freenew(r);
+  return ok;
+}
+
+static void test_eval_expr(void)
+{
+  static const char *const refused[] = {
+    "leak = 1", "let leak = 1", "1; leak = 1", "(1; leak = 1; 2", "1) ; leak = 1",
+    "using system", "extern int abs(int)", "1\n#! --nochecks\n", "", 0
+  };
+  const char *const *s;
+  int ok = 1;
+  pure_expr *e = 0, *x;
+  check(expr_is("succ 41", "42") && expr_is("f 1 with f x = x+1 end", "2") &&
+	expr_is("1+\n1 // comment", "2"), "pure_eval_expr evaluates an expression");
+  check(expr_is("throw oops", 0), "pure_eval_expr reports an exception");
+  for (s = refused; *s; s++) ok = expr_is(*s, 0) && ok;
+  check(ok, "pure_eval_expr refuses anything else");
+  check(expr_is("leak", "leak"), "  and defines nothing");
+  /* The string argument of val is parsed in the same way. */
+  pure_eval("val \"(x + ; leak = 1; x)\"");
+  check(expr_is("leak", "leak"), "val of a string defines nothing");
+  x = pure_eval_expr("thrower&");
+  check(x && pure_forcex(x, &e) == 0 && is_app_int(e, "oops", 0),
+	"pure_forcex hands back an exception");
+  if (e) pure_freenew(e);
+}
+
+/* A chain of && used to take time and memory exponential in its length. */
+static void test_long_chain(void)
+{
+  char s[40*5+2], *p = s;
+  int i;
+  for (i = 0; i < 40; i++) p += sprintf(p, "%s", i ? " && x" : "x");
+  check(pure_eval_expr(s) != 0, "a chain of 40 && compiles");
+}
+
 static void test_interrupt(void)
 {
   pure_expr *r;
@@ -250,6 +295,8 @@ int main(void)
   h = pure_new(pure_symbol(pure_sym("h")));
   f = pure_new(pure_symbol(pure_sym("double_all")));
   test_exceptions(h);
+  test_eval_expr();
+  test_long_chain();
   test_interrupt();
   test_stack();
   test_memory(f);

@@ -233,6 +233,8 @@ int main(void)
   evals_ok("x when y = ; leak4 = 1; z end");
   evals_ok("x + \"a\n; leak5 = 1");
   evals_ok("\n#! --else\nleak6 = 1");
+  evals_ok("val \"(x + ; leak1 = 1; x)\"");
+  evals_ok("val \"1\\n#! --defined leak2\"");
   check(evals_to("[leak1,leak2,leak3,leak4,leak5,leak6]",
 		 "[leak1,leak2,leak3,leak4,leak5,leak6]"),
 	"armed: no global was defined behind the host's back");

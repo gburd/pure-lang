@@ -1,0 +1,25 @@
+
+// An argument of an external function may call other externals before the
+// outer call is made. Each call must only free its own temporary strings.
+
+extern int strncmp(char*, char*, size_t) = c_strncmp;
+extern size_t strlen(char*) = c_strlen;
+let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+let z = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
+c_strncmp a a (c_strlen a), c_strncmp a z (c_strlen z) < 0;
+c_strncmp a a ((c_strlen z + c_strlen z)&);
+c_strncmp a a ((c_strlen z + c_strlen z + c_strlen z)&);
+catch id (c_strncmp a a ((throw (c_strlen z))&)), c_strncmp a a 64;
+
+// The second operand of && and || is needed twice if the first one isn't an
+// int. It may contain local functions.
+
+t x y = (x && y), 1; o x y = (x || y), 1;
+[t x y | x = [0,1,2,a1]; y = [0,1,2,b1]];
+[o x y | x = [0,1,2,a1]; y = [0,1,2,b1]];
+g x = (x && (h 3 with h y = y+x end) && (x || k x with k z = z end)),
+  (x || (h 3 with h y = y+x end));
+map g [0,1,2,a1];
+
+// A string passed to val is a single expression. Nothing in it is run.
+val "1+2", val "(x + ; leak = 1; x)", leak;

@@ -588,6 +588,14 @@ pure_expr *pure_val(const char *s);
 pure_expr *pure_eval(const char *s);
 char *pure_evalcmd(const char *s);
 
+/* pure_eval_expr() works like pure_eval(), but the string must be a single
+   expression. Definitions, declarations, pragmas and anything after the
+   expression are errors, and then nothing is evaluated. Use this for source
+   that must not change the interpreter. (Evaluating the expression may still
+   do so, if it calls eval.) */
+
+pure_expr *pure_eval_expr(const char *s);
+
 /* pure_evalx() evaluates a (quoted) Pure expression, like eval() in the
    library API, but returns exceptions (if any) to the caller. In the latter
    case, NULL is returned, and the exception value is stored in *e. */

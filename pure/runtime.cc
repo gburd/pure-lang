@@ -3794,6 +3794,28 @@ pure_expr *pure_val(const char *s)
 }
 
 extern "C"
+pure_expr *pure_eval_expr(const char *s)
+{
+  assert(s);
+  interpreter& interp = *interpreter::g_interp;
+  interp.errmsg.clear(); interp.errpos.clear();
+  pure_expr *res = interp.parsestr(string(s), true);
+  interp.result = 0;
+  if (res) {
+    if (interp.errmsg.empty()) {
+      pure_unref_internal(res);
+      return res;
+    } else {
+      pure_free_internal(res);
+      return 0;
+    }
+  } else if (interp.errmsg.empty())
+    return mk_void();
+  else
+    return 0;
+}
+
+extern "C"
 pure_expr *pure_eval(const char *s)
 {
   assert(s);
