@@ -1,3 +1,52 @@
+** Pure 0.68.1 2027-01-01
+
+This release comes from the fork at https://github.com/gburd/pure-lang, and not
+from the Pure project itself, where these changes are under review. It makes
+Pure work with current versions of LLVM and doesn't change the language.
+
+- Pure now needs LLVM 20.1 or later, and uses its ORC JIT. LLVM 3.5 and earlier
+  aren't supported any more. The compilers need C++17.
+
+- There is no global interpreter lock. Threads which each have an interpreter
+  of their own run in parallel. One interpreter still can't be used by two
+  threads at the same time.
+
+- libpure can be embedded in a program which has its own copy of LLVM, and
+  exceptions, stack overflows and interrupts are reported to the host instead of
+  ending the process. See "Embedding" in runtime.h. New functions for this are
+  pure_eval_expr, which evaluates exactly one expression and refuses anything
+  else, and pure_forcex.
+
+- Interpreters created with the --safe option refuse the known ways for a
+  program to reach outside the language, for hosts that run Pure code they
+  didn't write. This is hardening, not a security boundary, and it hasn't had an
+  independent review. Please read the notes in runtime.h before using it.
+
+- Pure can be built with Microsoft Visual C++, using CMake. The batch compiler
+  doesn't work in that build.
+
+Bug fixes:
+
+- Scans of empty matrices and matrix slices could corrupt the heap or return
+  wrong results, as could scans whose results change type half way.
+
+- Very large matrices, bigints and shifts fail with an exception instead of
+  crashing. So does dividing the smallest int by -1.
+
+- A chain of && or || took time and memory exponential in its length to compile.
+
+- An external function called while the arguments of another one were evaluated
+  freed the strings passed to that one.
+
+- val on a string with a syntax error ran the code after the next semicolon.
+
+- Source nested too deeply for the stack is reported as an error. Long sums and
+  lists also need less stack than before.
+
+- A version pragma could overwrite a byte on the stack.
+
+For programs in C: matrix_size now returns a size_t.
+
 ** Pure 0.68 2018-04-11
 
 This release sports some bugfixes in the --check option and flycheck support

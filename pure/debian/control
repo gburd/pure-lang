@@ -2,8 +2,8 @@ Source: pure
 Section: devel
 Priority: extra
 Maintainer: Albert Graef <aggraef@gmail.com>
-Build-Depends: debhelper (>= 7.0.50~), autotools-dev, pkg-config, bison, flex, llvm-3.5-dev,
- libgmp-dev, libmpfr-dev, libreadline-dev, emacs25-nox|emacs25|emacs24-nox|emacs24|emacs23-nox|emacs23|emacs
+Build-Depends: debhelper (>= 7.0.50~), autotools-dev, pkg-config, bison, flex, llvm-21-dev | llvm-22-dev | llvm-23-dev | llvm-20-dev,
+ libgmp-dev, libmpfr-dev, libreadline-dev, emacs-nox | emacs
 Standards-Version: 3.9.5
 Homepage: https://agraef.github.io/pure-lang
 #Vcs-Git: git://git.debian.org/collab-maint/pure.git
@@ -43,7 +43,8 @@ Description: Functional programming language based on term rewriting - runtime
 
 Package: pure-dev
 Architecture: any
-Depends: libpure8 (= ${binary:Version}), libgmp-dev, libmpfr-dev, llvm-3.5,
+Depends: libpure8 (= ${binary:Version}), libgmp-dev, libmpfr-dev,
+ llvm-21 | llvm-22 | llvm-23 | llvm-20,
  pkg-config, ${misc:Depends}
 Description: Functional programming language based on term rewriting - development files
  Pure is a modern-style functional programming language based on term

@@ -239,6 +239,7 @@ $(SOURCE) $(EXTRA_SOURCE) w3centities.c strptime.c pure.cc pure_norl.cc \
 pure_main.c pure.1 pure.txt install-docs.sh run-tests.in \
 run-test.in pure.pc.in libpure.ver etc/pure-mode.el.in etc/flycheck-pure.el \
 etc/pure.* etc/pure-*.xml etc/pure-highlight.lang \
+CMakeLists.txt win32/* \
 debian/* \
 examples/COPYING examples/Makefile.in examples/*.pure examples/*.purerc \
 examples/*.c examples/*.f90 examples/libor/COPYING examples/libor/*.pure \
@@ -500,7 +501,7 @@ uninstall-tm:
 date = $(shell date "+%B %-d, %Y")
 datesubst = sed -e "s?@version@?$(version)?g" -e "s?|today|?$(date)?g" < $(1) > $(2)
 
-distdirs = config debian etc examples examples/bitcode examples/hellomod examples/libor examples/texmacs examples/ats_list_demo examples/ats_list_demo/ats_list_demo examples/ats_list_demo/ats_list_demo/CATS examples/ats_list_demo/ats_list_demo/SATS examples/ats_list_demo/ats_list_demo/DATS lib test texmacs texmacs/packages texmacs/plugins texmacs/plugins/pure texmacs/plugins/pure/doc texmacs/plugins/pure/progs
+distdirs = config debian etc win32 examples examples/bitcode examples/hellomod examples/libor examples/texmacs examples/ats_list_demo examples/ats_list_demo/ats_list_demo examples/ats_list_demo/ats_list_demo/CATS examples/ats_list_demo/ats_list_demo/SATS examples/ats_list_demo/ats_list_demo/DATS lib test texmacs texmacs/packages texmacs/plugins texmacs/plugins/pure texmacs/plugins/pure/doc texmacs/plugins/pure/progs
 dist: $(addprefix $(srcdir)/, $(filter-out test/%.log, $(DISTFILES)))
 	rm -rf $(dist)
 	mkdir $(dist)

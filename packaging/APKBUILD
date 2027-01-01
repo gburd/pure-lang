@@ -1,0 +1,31 @@
+# Maintainer: Greg Burd <greg@burd.me>
+pkgname=pure-lang
+pkgver=0.68.1
+pkgrel=0
+pkgdesc="Functional programming language based on term rewriting"
+url="https://github.com/gburd/pure-lang"
+arch="x86_64 aarch64"
+license="GPL-3.0-or-later AND LGPL-3.0-or-later AND BSD-3-Clause"
+makedepends="llvm22-dev llvm22-static gmp-dev mpfr-dev readline-dev flex bison"
+checkdepends="diffutils"
+subpackages="$pkgname-dev $pkgname-doc"
+# The release workflow puts this file next to the APKBUILD.
+source="pure-$pkgver.tar.gz"
+builddir="$srcdir/pure-$pkgver"
+
+build() {
+	./configure --prefix=/usr --enable-release --without-elisp \
+		--without-texmacs --with-tool-prefix=/usr/lib/llvm22/bin
+	make
+}
+
+check() {
+	make check
+	make check-embed
+	make check-dlopen
+	make check-safe
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+}
