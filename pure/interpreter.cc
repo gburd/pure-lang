@@ -14825,8 +14825,8 @@ Value *interpreter::builtin_codegen(expr x)
   }
 }
 
-/* XXXKLUDGE: Note that in the short-circuit logical operations
-   (logical_tailcall and logical_funcall below) we need to compile the second
+/* XXXKLUDGE: Note that in the short-circuit logical operations, if they are
+   in tail position (logical_tailcall below), we need to compile the second
    operand x.xval2() twice, causing snafus later if this expression contains a
    'with' subterm. The corresponding FMap then won't be properly reset after
    the first compile, tripping an assertion when codegen() is invoked on the
@@ -14880,6 +14880,8 @@ Value *interpreter::logical_funcall(int32_t tag, uint32_t n, expr x)
   BasicBlock *nokbb = basic_block("nok");
   BasicBlock *endbb = basic_block("end");
   BasicBlock *failedbb = basic_block("failed");
+  BasicBlock *evalbb = basic_block("eval");
+  BasicBlock *applbb = basic_block("appl");
   Value *u0 = codegen(x.xval1().xval2()), *u = get_int_check(u0, failedbb);
   Value *condv = b.CreateICmpNE(u, Zero, "cond");
   if (is_or)
@@ -14892,20 +14894,31 @@ Value *interpreter::logical_funcall(int32_t tag, uint32_t n, expr x)
   b.CreateBr(endbb);
   nokbb->insertInto(e.f);
   b.SetInsertPoint(nokbb);
-  Value *nokval = codegen(x.xval2());
-  b.CreateBr(endbb);
-  nokbb = b.GetInsertBlock();
+  b.CreateBr(evalbb);
   failedbb->insertInto(e.f);
   b.SetInsertPoint(failedbb);
-  Value *failedval = call(tag, u0, codegen(x.xval2()));
+  b.CreateBr(evalbb);
+  // The second operand is needed in either case. Compile it only once, or the
+  // code size would double with each operand in a chain of these.
+  evalbb->insertInto(e.f);
+  b.SetInsertPoint(evalbb);
+  PHINode *failedv = phi_node(b, int1_type(), 2, "failed");
+  failedv->addIncoming(b.getFalse(), nokbb);
+  failedv->addIncoming(b.getTrue(), failedbb);
+  Value *val = codegen(x.xval2());
+  evalbb = b.GetInsertBlock();
+  b.CreateCondBr(failedv, applbb, endbb);
+  applbb->insertInto(e.f);
+  b.SetInsertPoint(applbb);
+  Value *applval = call(tag, u0, val);
   b.CreateBr(endbb);
-  failedbb = b.GetInsertBlock();
+  applbb = b.GetInsertBlock();
   endbb->insertInto(e.f);
   b.SetInsertPoint(endbb);
   PHINode *phi = phi_node(b, ExprPtrTy, 3, "fi");
   phi->addIncoming(okval, okbb);
-  phi->addIncoming(nokval, nokbb);
-  phi->addIncoming(failedval, failedbb);
+  phi->addIncoming(val, evalbb);
+  phi->addIncoming(applval, applbb);
   return phi;
 }
 
@@ -15748,7 +15761,7 @@ Value *interpreter::codegen(expr x, bool quote)
       if (act.fmap.act().find(ftag) == act.fmap.act().end()) {
 	/* XXXPANIC: We've lost our function environment. This will happen, in
 	   particular, if we're the second operand of a short-circuit logical
-	   expression (cf. logical_tailcall and logical_funcall), in which
+	   expression in tail position (cf. logical_tailcall), in which
 	   case we'll be asked to compile the same expression twice which
 	   messes up the FMap actidx. It's hard to detect that situation in
 	   advance, so we just deal with it right on the spot. Presumably we
