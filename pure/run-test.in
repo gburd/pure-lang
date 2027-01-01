@@ -23,8 +23,10 @@ export PURE_INCLUDE="$srcdir/test"
 # The test logs contain UTF-8 (test089), so use C.UTF-8 where the system
 # has it. Plain C makes some iconv implementations (FreeBSD's) replace
 # non-ASCII characters with '?' on output; glibc passes them through.
+# Systems with musl have C.UTF-8, but no locale program to ask.
 #
-if locale -a 2>/dev/null | grep -qi '^c\.utf-\?8$'; then
+if ! command -v locale >/dev/null 2>&1 ||
+   locale -a 2>/dev/null | grep -qi '^c\.utf-\?8$'; then
   export LC_ALL=C.UTF-8
 else
   export LC_ALL=C

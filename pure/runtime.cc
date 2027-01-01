@@ -14924,8 +14924,13 @@ void pure_sys_vars(void)
 #ifdef GLOB_ONLYDIR
   cdf(interp, "GLOB_ONLYDIR",	pure_int(GLOB_ONLYDIR));
 #endif
+  // musl doesn't have these two.
+#ifdef GLOB_BRACE
   cdf(interp, "GLOB_BRACE",	pure_int(GLOB_BRACE));
+#endif
+#ifdef GLOB_NOMAGIC
   cdf(interp, "GLOB_NOMAGIC",	pure_int(GLOB_NOMAGIC));
+#endif
   cdf(interp, "GLOB_TILDE",	pure_int(GLOB_TILDE));
   // signal actions
   cdf(interp, "SIG_TRAP",	pure_int(1));
