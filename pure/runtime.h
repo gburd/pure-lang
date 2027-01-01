@@ -588,6 +588,14 @@ pure_expr *pure_val(const char *s);
 pure_expr *pure_eval(const char *s);
 char *pure_evalcmd(const char *s);
 
+/* pure_eval_expr() works like pure_eval(), but the string must be a single
+   expression. Definitions, declarations, pragmas and anything after the
+   expression are errors, and then nothing is evaluated. Use this for source
+   that must not change the interpreter. (Evaluating the expression may still
+   do so, if it calls eval.) */
+
+pure_expr *pure_eval_expr(const char *s);
+
 /* pure_evalx() evaluates a (quoted) Pure expression, like eval() in the
    library API, but returns exceptions (if any) to the caller. In the latter
    case, NULL is returned, and the exception value is stored in *e. */
@@ -949,6 +957,13 @@ bool pure_safe_typecheck(int32_t tag, pure_expr *x);
 char *pure_get_cstring(pure_expr *x);
 void pure_free_cstrings();
 
+/* Each extern call frees only the temporaries it made, since other externs
+   may be called before it returns. pure_temps() tells which temporaries exist
+   on entry, and pure_free_temps() frees all those made since then. */
+
+int64_t pure_temps();
+void pure_free_temps(int64_t mark);
+
 /* Convert a bigint expression to a pointer (mpz_t) or a 64 or 32 bit
    integer. This is used to marshall bigint arguments in the C interface. */
 
@@ -1038,6 +1053,10 @@ pure_expr *pure_apply(pure_expr *x, pure_expr *y);
 
 pure_expr *pure_force(pure_expr *x);
 
+/* Like pure_force, but catches and reports an exception like pure_appx does. */
+
+pure_expr *pure_forcex(pure_expr *x, pure_expr **e);
+
 /* Activation records (exceptions and indirect tail calls). */
 
 typedef struct _pure_aframe {
@@ -1050,6 +1069,7 @@ typedef struct _pure_aframe {
   uint32_t n, m;		// arg and environment counts
   pure_expr **argv;		// argument vector
   uint32_t count;		// trampoline counter
+  int64_t temps;		// temporaries of extern calls (pure_temps)
 } pure_aframe;
 
 /* NOTE: pure_throw() and pure_trap() are in the library API now. */
@@ -1499,7 +1519,7 @@ pure_expr *blob_crc(pure_expr *x);
    symbolic, 1 = double, 2 = complex, 3 = integer matrix; -1 is returned if
    the given object is not a matrix). */
 
-uint32_t matrix_size(pure_expr *x);
+size_t matrix_size(pure_expr *x);
 pure_expr *matrix_dim(pure_expr *x);
 uint32_t matrix_stride(pure_expr *x);
 int32_t matrix_type(pure_expr *x);

@@ -37,8 +37,8 @@ Quick Summary
 =============
 
 Here is the executive summary for the impatient. This assumes that you're
-using LLVM 3.4 and Pure @version@, please substitute your actual version
-numbers in the commands given below as needed.
+using Pure @version@, please substitute your actual version number in the
+commands given below as needed.
 
 .. note:: If you're reading this documentation online, then the Pure version
    described here most likely is still under development, in which case you
@@ -52,42 +52,22 @@ downloading and installing the online documentation), GNU emacs (if you want
 to use Emacs Pure mode). These should all be available as binary packages on
 most systems.
 
-You'll also need LLVM and, of course, Pure. The LLVM 3.4 and Pure @version@
-tarballs are available here:
+You'll also need LLVM 20.1 or later (versions up to 23 have been tested) and,
+of course, Pure. Most systems have packages for LLVM and clang, including the
+header files; clang is optional, but it is needed for inline C/C++ code in
+Pure programs. For instance, on Debian and Ubuntu (see https://apt.llvm.org if
+your release only has older versions)::
 
-| https://github.com/agraef/pure-lang/releases/download/pure-@version@/pure-@version@.tar.gz
-| http://llvm.org/releases/3.4/llvm-3.4.src.tar.gz
-| http://llvm.org/releases/3.4/clang-3.4.src.tar.gz
-| http://llvm.org/releases/3.4/dragonegg-3.4.src.tar.gz
+  $ sudo apt-get install llvm-21-dev clang-21 libgmp-dev libmpfr-dev \
+    libreadline-dev
 
-.. note:: The present Pure version requires an LLVM version that still
-   supports the "old" (pre-MCJIT) just-in-time compiler back-end (JIT). This
-   means that the latest *supported* LLVM release is **3.5.2**, which was
-   released in April 2015. Earlier versions in the 3.x series should still
-   work fine as well, if you can make them compile on your system. The
-   following instructions assume that you use the very stable LLVM 3.4
-   release, otherwise you'll have to adjust the commands in the instructions
-   accordingly.
+On FreeBSD::
 
-Installing LLVM and clang (the latter is optional but recommended)::
+  $ sudo pkg install llvm21 gmake gmp mpfr readline
 
-  $ tar xfvz llvm-3.4.src.tar.gz
-  $ tar xfvz clang-3.4.src.tar.gz && mv clang-3.4 llvm-3.4/tools/clang
-  $ cd llvm-3.4
-  $ ./configure --enable-shared --enable-optimized --enable-targets=host-only
-  $ make && sudo make install
+On macOS, with Homebrew::
 
-Be patient, this takes a while...
-
-You may want to leave out ``--enable-shared`` to install LLVM as static
-libraries only, and ``--enable-targets=host-only`` if you want to enable cross
-compilation for all supported targets in LLVM. (With some older LLVM versions
-you may also have to add ``--disable-assertions --disable-expensive-checks``
-to disable stuff that makes LLVM very slow and/or breaks it on some systems.)
-Also, if you're still running gcc 4.5 or 4.6, you may want to install the
-LLVM "DragonEgg" plugin for gcc, which provides LLVM bitcode compilation for
-languages other than C/C++. Please check the dragonegg_ section below for
-details.
+  $ brew install llvm gmp mpfr readline
 
 Installing Pure::
 
@@ -96,8 +76,17 @@ Installing Pure::
   $ ./configure --enable-release
   $ make && sudo make install
 
-Depending on your system you may have to run a utility to announce the shared
-LLVM and Pure libraries to the dynamic loader. E.g., on Linux::
+If configure doesn't find LLVM, or finds the wrong version, tell it where the
+LLVM programs are. FreeBSD and Homebrew need this, and FreeBSD also needs the
+location of the other libraries::
+
+  $ ./configure --enable-release --with-tool-prefix=/usr/local/llvm21/bin \
+    CPPFLAGS=-I/usr/local/include LDFLAGS=-L/usr/local/lib
+  $ ./configure --enable-release --with-tool-prefix=$(brew --prefix llvm)/bin
+
+Use gmake instead of make on FreeBSD. Depending on your system you may have to
+run a utility to announce the shared LLVM and Pure libraries to the dynamic
+loader. E.g., on Linux::
 
   $ sudo /sbin/ldconfig
 
@@ -257,59 +246,22 @@ by default. Configuring with ``--with-pcre`` enables it. Also note that at
 present this is only available as a compile-time switch; to change the regex
 library used by the Pure runtime you need to recompile the interpreter.
 
-**Step 2.** Get and unpack the LLVM sources.
+**Step 2.** Install LLVM.
 
-You can find these at http://llvm.org/releases/download.html.
+You need LLVM 20.1 or later; versions up to 23 have been tested. Use the
+packages of your system if you can, including the one with the header files and
+the ``llvm-config`` program (``llvm-21-dev`` on Debian, ``llvm-devel`` on
+Fedora). We also recommend installing clang in the same version. It is optional,
+but you'll need it for inline C/C++ code and to compile bitcode modules.
 
-You only need the LLVM tarball which contains the LLVM library as well as most
-of the LLVM toolchain. LLVM 3.5.2 is the latest *supported* release at the
-time of this writing. LLVM versions 2.5 thru 3.5 have all been tested and are
-known to work with Pure. We really recommend using LLVM 3.0 or later, however,
-because LLVM has improved considerably in recent releases. (Support for older
-versions may be dropped in the future.)
+**Step 3.** If there is no package, get the LLVM sources from
+https://github.com/llvm/llvm-project/releases and build them like this::
 
-At this point we also recommend getting an LLVM-capable C/C++ compiler. This
-is completely optional, but you'll need it to take advantage of the new
-bitcode loader in Pure 0.44 and later. The easiest way to go is to take the
-clang tarball which corresponds to your LLVM version, unpack its contents into
-the LLVM tools directory and rename the ``clang-x.y`` directory to just
-``clang``. The clang compiler will then be built and installed along with
-LLVM. On older systems, you can also use llvm-gcc or dragonegg instead, please
-see `Installing an LLVM-capable C/C++ Compiler`_ below for further details.
-
-.. note:: Some (older) Linux and BSD distributions provide LLVM packages and
-   ports which are compiled with wrong configure options and are thus broken.
-   If the Pure interpreter segfaults on startup or fails its test suite
-   (``make check``) then you should check whether there's a newer LLVM package
-   available for your system, or compile LLVM yourself.
-
-**Step 3.** Configure, build and install LLVM as follows (assuming LLVM 3.4)::
-
-  $ cd llvm-3.4
-  $ ./configure --enable-shared --enable-optimized --enable-targets=host-only
-  $ make
-  $ sudo make install
-
-LLVM 2.7 and earlier may also require the flags ``--disable-assertions``
-``--disable-expensive-checks`` to disable some features which make LLVM slow
-and/or buggy on some systems. With LLVM 2.8 and later these options aren't
-needed any more.
-
-Note that the ``--enable-shared`` option builds and installs LLVM as a shared
-library, which is often preferable if you're running different LLVM-based
-tools and compilers on your system. This requires LLVM 2.7 or later and may be
-broken on some systems. You can always leave out that option, in which case
-LLVM will be linked statically into the Pure runtime library. (You can also
-force Pure to be linked statically against LLVM even if you have the shared
-LLVM library installed, by configuring Pure with the ``--with-static-llvm``
-flag. This may be useful if you plan to deploy the Pure runtime library on
-systems which don't have LLVM installed.)
-
-Also note that the configure flags are for an optimized (non-debug) build and
-disable all compilation targets but the one for your system. You might wish to
-play with the configure options, but note that some options (especially
-``--enable-expensive-checks``) can make LLVM very slow and may even break the
-Pure interpreter on some systems.
+  $ cmake -S llvm -B build -DCMAKE_BUILD_TYPE=Release \
+    -DLLVM_ENABLE_PROJECTS=clang -DLLVM_TARGETS_TO_BUILD=host \
+    -DLLVM_BUILD_LLVM_DYLIB=ON -DLLVM_LINK_LLVM_DYLIB=ON
+  $ cmake --build build
+  $ sudo cmake --install build
 
 **Step 4.** Get and unpack the Pure sources.
 
@@ -1102,52 +1054,6 @@ actual stack size available to programs on your system. So if you're getting
 segfaults due to stack overflows then you'll have to set an appropriate stack
 size limit manually with the :envvar:`PURE_STACK` environment variable; see
 the Pure manual for details.
-
-LLVM 2.5
---------
-
-The LLVM 2.5 JIT is broken on x86-32 if it is built with ``--enable-pic``, so
-make sure you do *not* use this option when compiling LLVM <=2.5 on 32 bit
-systems. On the other hand, building the Pure runtime library (libpure) on
-x86-64 systems *requires* that you configure LLVM 2.5 with ``--enable-pic`` so
-that the static LLVM libraries can be linked into the runtime library. With
-LLVM 2.6 and later, this option isn't needed anymore.
-
-This LLVM version also has issues on PowerPC. Use LLVM 2.6 or later instead
-and check the notes on PowerPC_ below.
-
-Please also note that LLVM 2.5 is the oldest LLVM version that we still
-support right now. If you're still running this version (or any of the 2.x
-versions) then you should really upgrade. Newer LLVM versions offer
-substantial improvements in both compilation time and code quality. Support
-for LLVM versions older than 3.0 is likely to be dropped in future Pure
-releases.
-
-LLVM 3.3
---------
-
-Reportedly the Pure batch compiler is broken when using LLVM 3.3 on Mac OS X.
-If you need the batch compiler then use either LLVM 3.2 or 3.4+ on OS X
-instead, these are known to work on that platform.
-
-LLVM 3.4+
----------
-
-On Linux, the ``llc`` program from LLVM 3.4 and 3.5 is known to create native
-assembler (.s) code which doesn't mangle assembler symbols as it used to be in
-earlier releases. When compiling Pure modules with the batch compiler, this
-results in native assembler code which can't be compiled using the system
-assemblers. As a remedy, the batch compiler in Pure 0.61 and later now creates
-native object (.o) files directly using llc, without going through the native
-assembler stage.
-
-LLVM 3.6+
----------
-
-Pure doesn't work with LLVM versions 3.6 and beyond yet because these don't
-include the "old" LLVM JIT any more. So until Pure gets ported to the new
-MCJIT, you will have to stick with LLVM 3.5. Fortunately, this version is
-still readily available on most platforms.
 
 PowerPC
 -------

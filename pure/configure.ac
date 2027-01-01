@@ -297,7 +297,11 @@ case "$ac_cv_search_dlopen" in
 esac
 AC_SUBST(DL_LIBS)
 dnl iconv and nl_langinfo need special treatment (macros by Bruno Haible).
+dnl Check iconv with the C++ compiler, which is what uses it. On illumos g++
+dnl defines _XOPEN_SOURCE, and then the prototype differs from the one in C.
+AC_LANG_PUSH([C++])
 AM_ICONV
+AC_LANG_POP([C++])
 if test "$am_cv_func_iconv" != yes; then
   AC_MSG_ERROR([Cannot find iconv, please install GNU libiconv.])
 fi
@@ -327,7 +331,7 @@ if test $fastcc = yes; then
 fi
 
 dnl Check for LLVM (require LLVM 20.1 or later).
-AC_CHECK_PROGS(LLVMCONF,[${llvm_config_pre} llvm-config-22 llvm-config-21 llvm-config-20 llvm-config],no,"$PATH:/")
+AC_CHECK_PROGS(LLVMCONF,[${llvm_config_pre} llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config],no,"$PATH:/")
 if test "$LLVMCONF" = no; then
   AC_MSG_ERROR([Cannot find LLVM.])
 fi
@@ -344,9 +348,10 @@ if test "$llvm_major" -lt 20 2>/dev/null || \
   AC_MSG_ERROR([LLVM >= 20.1 is required, but found ${llvm_version}.])
 fi
 
-dnl Some systems have the LLVM tools under /usr/lib/llvm-${llvm_version}/bin.
-if test -z "${TOOL_PREFIX}" -a -x "/usr/lib/llvm-${llvm_version}/bin/opt"; then
-  TOOL_PREFIX="/usr/lib/llvm-${llvm_version}/bin/"
+dnl The LLVM tools may not be on the PATH, e.g., on Debian and Ubuntu.
+llvm_bindir="`$LLVMCONF --bindir`"
+if test -z "${TOOL_PREFIX}" -a -x "${llvm_bindir}/opt"; then
+  TOOL_PREFIX="${llvm_bindir}/"
 fi
 AC_SUBST(TOOL_PREFIX)
 AC_DEFINE_UNQUOTED(TOOL_PREFIX, "${TOOL_PREFIX}", [Define to the prefix under which the LLVM toolchain is installed.])

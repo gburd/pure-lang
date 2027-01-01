@@ -72,6 +72,9 @@ static bool checkint(const char *s, string& msg);
 static string xsym(const string *ns, const string& s);
 
 static bool esc_mode = false;
+// State of the outer scanners while a nested one runs. That one may stop
+// anywhere, if its parser gives up after an error.
+static std::list< std::pair<int,bool> > outer_scanners;
 static string prefixes = ESCAPECHARS;
 
 /* Uncomment this to enable checking for interactive command names. This is
@@ -212,7 +215,10 @@ blank  [ \t\f\v\r]
 [\n]+      mylloc->lines(yyleng); mylloc->step();
 
 ^"\020(chdir \"".* {
-  if (interp.texmacs) {
+  if (!interp.texmacs) {
+    yyless(0); mylloc_update();
+    BEGIN(rescan); break;
+  } else {
     const char *s = yytext+1+strlen("(chdir \""), *t = s;
     char *buf = (char*)malloc(strlen(s)+1), *bufp = buf;
     while (*t && *t != '"') {
@@ -232,7 +238,10 @@ blank  [ \t\f\v\r]
   mylloc->lines(-1);
 }
 ^"\020(complete \"".* {
-  if (interp.texmacs) {
+  if (!interp.texmacs) {
+    yyless(0); mylloc_update();
+    BEGIN(rescan); break;
+  } else {
     char *s = yytext+1+strlen("(complete \""), *t = s,
       *buf = (char*)malloc(strlen(s)+1), *bufp = buf;
     while (*t && *t != '"') {
@@ -1112,6 +1121,7 @@ namespace  BEGIN(xusing); return token::NAMESPACE;
     interp.error(*mylloc, msg);
     break;
   }
+  if (interp.safe && (int)yyleng > (int)k+64) yyless(k+64);
   while ((int)yyleng > (int)k+1 && yytext[yyleng-1] == ';') yyless(yyleng-1);
   mylloc_update();
   if (interp.declare_op) {
@@ -1153,6 +1163,9 @@ namespace  BEGIN(xusing); return token::NAMESPACE;
     yyless(2); mylloc_update();
     goto parse_comment; // comment starter
   }
+  // Every prefix of the run is looked up below, for each token in it, so a
+  // long run of brackets would take forever. No operator is this long.
+  if (interp.safe && yyleng > 64) yyless(64);
   while (yyleng > 1 && yytext[yyleng-1] == ';') yyless(yyleng-1);
   mylloc_update();
   if (interp.declare_op) {
@@ -1270,7 +1283,6 @@ static void lex_input(const char *prompt, char *buf,
 bool
 interpreter::lex_begin(const string& fname, bool esc)
 {
-  esc_mode = false;
   yy_flex_debug = (verbose&verbosity::lexer) != 0 && !source_s;
   FILE *fp;
   if (source_s)
@@ -1283,6 +1295,8 @@ interpreter::lex_begin(const string& fname, bool esc)
   if (source_s || fp) {
     yyin = fp;
     yypush_buffer_state(yy_create_buffer(yyin, YY_BUF_SIZE));
+    outer_scanners.push_back(std::make_pair(YY_START, esc_mode));
+    esc_mode = false;
     BEGIN(esc?escape:INITIAL);
     return true;
   } else
@@ -1295,6 +1309,9 @@ interpreter::lex_end()
   if (!source_s && !source.empty() && yyin)
     fclose(yyin);
   yypop_buffer_state();
+  BEGIN(outer_scanners.back().first);
+  esc_mode = outer_scanners.back().second;
+  outer_scanners.pop_back();
 }
 
 #ifdef HAVE_LLVM_SUPPORT_RAW_OSTREAM_H

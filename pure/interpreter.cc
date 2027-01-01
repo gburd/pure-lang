@@ -225,6 +225,17 @@ void interpreter::debug_init()
   debug_skip = false;
 }
 
+/* The compiler's passes recurse over the source expression. One nested too
+   deeply for the stack is an error in the program, not a crash. */
+static inline void check_depth()
+{
+  char test;
+  if (interpreter::stackmax > 0 &&
+      interpreter::stackdir*(&test - interpreter::baseptr) >=
+      interpreter::stackmax)
+    throw err("expression too deep");
+}
+
 void interpreter::init()
 {
   {
@@ -820,6 +831,10 @@ void interpreter::init()
 		 "pure_get_cstring", "char*", 1, "expr*");
   declare_extern((void*)pure_free_cstrings,
 		 "pure_free_cstrings","void", 0);
+  declare_extern((void*)pure_temps,
+		 "pure_temps",      "int64",  0);
+  declare_extern((void*)pure_free_temps,
+		 "pure_free_temps", "void",   1, "int64");
   declare_extern((void*)pure_get_bigint,
 		 "pure_get_bigint",  "void*", 1, "expr*");
   declare_extern((void*)pure_get_int64,
@@ -3324,7 +3339,7 @@ pure_expr* interpreter::run(int priv, const string &_s,
   map< string, set<int32_t> > *l_search_namespaces = symtab.search_namespaces;
   bool l_symbolic = symbolic, l_checks = checks, l_folding = folding,
     l_consts = consts, l_bigints = bigints, l_use_fastcc = use_fastcc;
-  bool l_source_level = source_level, l_skip_level = skip_level;
+  int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
   // save global data
   uint8_t s_verbose = g_verbose;
@@ -3420,7 +3435,7 @@ pure_expr* interpreter::run(int priv, const list<string> &sl,
   return result;
 }
 
-pure_expr *interpreter::runstr(const string& s)
+pure_expr *interpreter::runstr(const string& s, ostream *out)
 {
   // save local data
   bool l_compiling = compiling;
@@ -3434,8 +3449,10 @@ pure_expr *interpreter::runstr(const string& s)
   map< string, set<int32_t> > *l_search_namespaces = symtab.search_namespaces;
   bool l_symbolic = symbolic, l_checks = checks, l_folding = folding,
     l_consts = consts, l_bigints = bigints, l_use_fastcc = use_fastcc;
-  bool l_source_level = source_level, l_skip_level = skip_level;
+  int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
+  auto l_one_expr = one_expr;
+  ostream *l_output = output;
   // save global data
   uint8_t s_verbose = g_verbose;
   bool s_interactive = g_interactive;
@@ -3445,6 +3462,8 @@ pure_expr *interpreter::runstr(const string& s)
   swap_interpreters(this);
   // initialize
   nerrs = 0;
+  output = out;
+  one_expr = any_source;
   source_level = skip_level = 0;
   source = ""; declare_op = false;
   source_s = s.c_str();
@@ -3477,6 +3496,8 @@ pure_expr *interpreter::runstr(const string& s)
   source_level = l_source_level;
   skip_level = l_skip_level;
   else_stack = l_else_stack;
+  one_expr = l_one_expr;
+  output = l_output;
   nerrs = l_nerrs;
   source_s = l_source_s;
   srcdir = l_srcdir; srcabs = l_srcabs;
@@ -3493,8 +3514,14 @@ pure_expr *interpreter::runstr(const string& s)
   return result;
 }
 
-pure_expr *interpreter::parsestr(const string& s)
+pure_expr *interpreter::parsestr(const string& s, bool eval)
 {
+  // A pragma is not part of an expression and changes the interpreter. (The
+  // first line can't have one, since it starts with the escape character.)
+  if (s.find("\n#!") != string::npos) {
+    errmsg = "pragma is not allowed in an expression\n"; errpos.clear();
+    return 0;
+  }
   // save local data
   bool l_compiling = compiling;
   bool l_interactive = interactive;
@@ -3507,8 +3534,10 @@ pure_expr *interpreter::parsestr(const string& s)
   map< string, set<int32_t> > *l_search_namespaces = symtab.search_namespaces;
   bool l_symbolic = symbolic, l_checks = checks, l_folding = folding,
     l_consts = consts, l_bigints = bigints, l_use_fastcc = use_fastcc;
-  bool l_source_level = source_level, l_skip_level = skip_level;
+  int l_source_level = source_level, l_skip_level = skip_level;
   bitset<64> l_else_stack = else_stack;
+  auto l_one_expr = one_expr;
+  ostream *l_output = output;
   // save global data
   uint8_t s_verbose = g_verbose;
   bool s_interactive = g_interactive;
@@ -3518,6 +3547,8 @@ pure_expr *interpreter::parsestr(const string& s)
   swap_interpreters(this);
   // initialize
   nerrs = 0;
+  output = 0;
+  one_expr = eval?eval_expr:parse_expr;
   source_level = skip_level = 0;
   source = ""; declare_op = false;
   string s1 = "\007"+s;
@@ -3571,6 +3602,8 @@ pure_expr *interpreter::parsestr(const string& s)
   source_level = l_source_level;
   skip_level = l_skip_level;
   else_stack = l_else_stack;
+  one_expr = l_one_expr;
+  output = l_output;
   nerrs = l_nerrs;
   source_s = l_source_s;
   srcdir = l_srcdir; srcabs = l_srcabs;
@@ -4619,6 +4652,7 @@ int32_t headsym(expr x)
 
 void interpreter::build_env(env& vars, expr x)
 {
+  check_depth();
   assert(!x.is_null());
   if (x.astag() > 0) {
     const symbol& sym = symtab.sym(x.astag());
@@ -4641,6 +4675,7 @@ void interpreter::build_env(env& vars, expr x)
 
 void interpreter::compile(expr x)
 {
+  check_depth();
   if (x.is_null()) return;
   switch (x.tag()) {
   case EXPR::MATRIX: {
@@ -4950,7 +4985,13 @@ void interpreter::parse(expr *x)
 {
   last.clear(); checkfuns(*x);
   if (result) pure_free(result); result = 0;
-  pure_expr *res = const_value(rsubst(*x), true);
+  pure_expr *e = 0, *res = const_value_invoke(rsubst(*x), e, true);
+  if (e) {
+    ostringstream msg;
+    msg << "unhandled exception '" << e << "' while evaluating '" << *x << "'";
+    pure_free(e);
+    throw err(msg.str());
+  }
   if (!res) throw err("syntax error");
   result = pure_new(res);
   delete x;
@@ -6743,6 +6784,7 @@ int32_t interpreter::rectify(int32_t f, bool b)
 
 expr interpreter::bind(env& vars, vinfo& vi, expr x, bool b, path p, bool a)
 {
+  check_depth();
   assert(!x.is_null());
   expr y;
   switch (x.tag()) {
@@ -6981,6 +7023,7 @@ bool interpreter::is_quoteargs(expr x)
 void interpreter::funsubstw(set<int32_t>& warned, bool ty_check,
 			    expr x, int32_t f, int32_t g, bool b)
 {
+  check_depth();
   if (x.is_null()) return;
   switch (x.tag()) {
   // constants:
@@ -7201,6 +7244,7 @@ void interpreter::checkfuns(expr x, bool b)
 
 void interpreter::checkvars(expr x, bool b)
 {
+  check_depth();
   switch (x.tag()) {
   case EXPR::VAR:
   case EXPR::FVAR:
@@ -7281,9 +7325,35 @@ void interpreter::checkvars(expr x, bool b)
 
 expr interpreter::subst(const env& vars, expr x, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
   if (x.astag() > 0)
     throw err("error in expression (misplaced \"as\" pattern)");
+  if (x.tag() != EXPR::APP) return subst_other(vars, x, idx);
+  if (x.xval1().tag() == symtab.amp_sym().f) {
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = subst(vars, x.xval2(), idx);
+    return expr(symtab.amp_sym().x, v);
+  } else if (x.xval1().tag() == EXPR::APP &&
+             x.xval1().xval1().tag() == symtab.catch_sym().f) {
+    expr u = subst(vars, x.xval1().xval2(), idx);
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = subst(vars, x.xval2(), idx);
+    return expr(symtab.catch_sym().x, u, v);
+  } else {
+    expr u = subst(vars, x.xval1(), idx),
+      v = subst(vars, x.xval2(), idx),
+      w = expr(u, v);
+    // This flag is still needed during macro substitution.
+    w.flags() |= x.flags()&EXPR::PAREN;
+    return w;
+  }
+}
+
+expr interpreter::subst_other(const env& vars, expr x, uint8_t idx)
+{
   switch (x.tag()) {
   // constants:
   case EXPR::VAR:
@@ -7309,28 +7379,6 @@ expr interpreter::subst(const env& vars, expr x, uint8_t idx)
     }
     return expr(EXPR::MATRIX, us);
   }
-  // application:
-  case EXPR::APP:
-    if (x.xval1().tag() == symtab.amp_sym().f) {
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = subst(vars, x.xval2(), idx);
-      return expr(symtab.amp_sym().x, v);
-    } else if (x.xval1().tag() == EXPR::APP &&
-	       x.xval1().xval1().tag() == symtab.catch_sym().f) {
-      expr u = subst(vars, x.xval1().xval2(), idx);
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = subst(vars, x.xval2(), idx);
-      return expr(symtab.catch_sym().x, u, v);
-    } else {
-      expr u = subst(vars, x.xval1(), idx),
-	v = subst(vars, x.xval2(), idx),
-	w = expr(u, v);
-      // This flag is still needed during macro substitution.
-      w.flags() |= x.flags()&EXPR::PAREN;
-      return w;
-    }
   // conditionals:
   case EXPR::COND: {
     expr u = subst(vars, x.xval1(), idx),
@@ -7420,7 +7468,30 @@ expr interpreter::subst(const env& vars, expr x, uint8_t idx)
 
 expr interpreter::fsubst(const env& funs, expr x, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
+  if (x.tag() != EXPR::APP) return fsubst_other(funs, x, idx);
+  if (x.xval1().tag() == symtab.amp_sym().f) {
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = fsubst(funs, x.xval2(), idx);
+    return expr(symtab.amp_sym().x, v);
+  } else if (x.xval1().tag() == EXPR::APP &&
+             x.xval1().xval1().tag() == symtab.catch_sym().f) {
+    expr u = fsubst(funs, x.xval1().xval2(), idx);
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = fsubst(funs, x.xval2(), idx);
+    return expr(symtab.catch_sym().x, u, v);
+  } else {
+    expr u = fsubst(funs, x.xval1(), idx),
+      v = fsubst(funs, x.xval2(), idx);
+    return expr(u, v);
+  }
+}
+
+expr interpreter::fsubst_other(const env& funs, expr x, uint8_t idx)
+{
   switch (x.tag()) {
   // constants:
   case EXPR::VAR:
@@ -7446,25 +7517,6 @@ expr interpreter::fsubst(const env& funs, expr x, uint8_t idx)
     }
     return expr(EXPR::MATRIX, us);
   }
-  // application:
-  case EXPR::APP:
-    if (x.xval1().tag() == symtab.amp_sym().f) {
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = fsubst(funs, x.xval2(), idx);
-      return expr(symtab.amp_sym().x, v);
-    } else if (x.xval1().tag() == EXPR::APP &&
-	       x.xval1().xval1().tag() == symtab.catch_sym().f) {
-      expr u = fsubst(funs, x.xval1().xval2(), idx);
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = fsubst(funs, x.xval2(), idx);
-      return expr(symtab.catch_sym().x, u, v);
-    } else {
-      expr u = fsubst(funs, x.xval1(), idx),
-	v = fsubst(funs, x.xval2(), idx);
-      return expr(u, v);
-    }
   // conditionals:
   case EXPR::COND: {
     expr u = fsubst(funs, x.xval1(), idx),
@@ -7661,7 +7713,38 @@ expr interpreter::bsubst(expr x)
 
 expr interpreter::csubst(expr x, bool quote)
 {
+  check_depth();
   if (x.is_null()) return x;
+  if (x.tag() != EXPR::APP) return csubst_other(x, quote);
+  if (quote) {
+    expr u = csubst(x.xval1(), true),
+      v = csubst(x.xval2(), true);
+    expr w = expr(u, v);
+    // promote type tags
+    expr f; uint32_t n = count_args(w, f);
+    if (n == 1)
+      promote_ttags(f, w, w.xval2());
+    else if (n == 2)
+      promote_ttags(f, w, w.xval1().xval2(), w.xval2());
+    return w;
+  } else if (x.xval1().tag() == symtab.amp_sym().f) {
+    expr v = csubst(x.xval2());
+    return expr(symtab.amp_sym().x, v);
+  } else if (x.xval1().tag() == EXPR::APP &&
+             x.xval1().xval1().tag() == symtab.catch_sym().f) {
+    expr u = csubst(x.xval1().xval2()),
+      v = csubst(x.xval2());
+    return expr(symtab.catch_sym().x, u, v);
+  } else {
+    expr u = csubst(x.xval1()),
+      v = csubst(x.xval2(), is_quote(u.tag()));
+    expr w = expr(u, v);
+    return bsubst(w);
+  }
+}
+
+expr interpreter::csubst_other(expr x, bool quote)
+{
   switch (x.tag()) {
   // constants:
   case EXPR::VAR:
@@ -7687,33 +7770,6 @@ expr interpreter::csubst(expr x, bool quote)
     }
     return expr(EXPR::MATRIX, us);
   }
-  // application:
-  case EXPR::APP:
-    if (quote) {
-      expr u = csubst(x.xval1(), true),
-	v = csubst(x.xval2(), true);
-      expr w = expr(u, v);
-      // promote type tags
-      expr f; uint32_t n = count_args(w, f);
-      if (n == 1)
-	promote_ttags(f, w, w.xval2());
-      else if (n == 2)
-	promote_ttags(f, w, w.xval1().xval2(), w.xval2());
-      return w;
-    } else if (x.xval1().tag() == symtab.amp_sym().f) {
-      expr v = csubst(x.xval2());
-      return expr(symtab.amp_sym().x, v);
-    } else if (x.xval1().tag() == EXPR::APP &&
-	       x.xval1().xval1().tag() == symtab.catch_sym().f) {
-      expr u = csubst(x.xval1().xval2()),
-	v = csubst(x.xval2());
-      return expr(symtab.catch_sym().x, u, v);
-    } else {
-      expr u = csubst(x.xval1()),
-	v = csubst(x.xval2(), is_quote(u.tag()));
-      expr w = expr(u, v);
-      return bsubst(w);
-    }
   // conditionals:
   case EXPR::COND: {
     expr u = csubst(x.xval1()),
@@ -7816,6 +7872,7 @@ expr interpreter::csubst(expr x, bool quote)
 
 expr interpreter::lcsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   // constants:
@@ -7905,6 +7962,7 @@ expr interpreter::lcsubst(expr x)
 
 expr interpreter::rsubst(expr x, bool quote)
 {
+  check_depth();
   if (x.is_null()) return x;
   if (x.astag() > 0)
     throw err("error in expression (misplaced \"as\" pattern)");
@@ -8007,6 +8065,7 @@ static int32_t get3args(expr x, expr& y, expr& z, expr& t)
 
 expr interpreter::ifsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::WHEN: {
@@ -8057,7 +8116,30 @@ expr interpreter::ifsubst(expr x)
 
 expr interpreter::vsubst(expr x, int offs, int offs1, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
+  if (x.tag() != EXPR::APP) return vsubst_other(x, offs, offs1, idx);
+  if (x.xval1().tag() == symtab.amp_sym().f) {
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = vsubst(x.xval2(), offs, offs1, idx);
+    return expr(symtab.amp_sym().x, v);
+  } else if (x.xval1().tag() == EXPR::APP &&
+             x.xval1().xval1().tag() == symtab.catch_sym().f) {
+    expr u = vsubst(x.xval1().xval2(), offs, offs1, idx);
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = vsubst(x.xval2(), offs, offs1, idx);
+    return expr(symtab.catch_sym().x, u, v);
+  } else {
+    expr u = vsubst(x.xval1(), offs, offs1, idx),
+      v = vsubst(x.xval2(), offs, offs1, idx);
+    return expr(u, v);
+  }
+}
+
+expr interpreter::vsubst_other(expr x, int offs, int offs1, uint8_t idx)
+{
   switch (x.tag()) {
   case EXPR::VAR:
   case EXPR::FVAR:
@@ -8099,26 +8181,6 @@ expr interpreter::vsubst(expr x, int offs, int offs1, uint8_t idx)
       }
     }
     return expr(EXPR::MATRIX, us);
-  }
-  // application:
-  case EXPR::APP: {
-    if (x.xval1().tag() == symtab.amp_sym().f) {
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = vsubst(x.xval2(), offs, offs1, idx);
-      return expr(symtab.amp_sym().x, v);
-    } else if (x.xval1().tag() == EXPR::APP &&
-	       x.xval1().xval1().tag() == symtab.catch_sym().f) {
-      expr u = vsubst(x.xval1().xval2(), offs, offs1, idx);
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = vsubst(x.xval2(), offs, offs1, idx);
-      return expr(symtab.catch_sym().x, u, v);
-    } else {
-      expr u = vsubst(x.xval1(), offs, offs1, idx),
-	v = vsubst(x.xval2(), offs, offs1, idx);
-      return expr(u, v);
-    }
   }
   // conditionals:
   case EXPR::COND: {
@@ -8200,6 +8262,7 @@ expr interpreter::vsubst(expr x, int offs, int offs1, uint8_t idx)
 
 expr interpreter::vsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::VAR:
@@ -8319,6 +8382,51 @@ expr interpreter::macsubst(int32_t h, bool trace, expr x, envstack& estk,
   if (x.is_null()) return x;
   if (stackmax > 0 && stackdir*(&test - baseptr) >= stackmax)
     throw err("recursion too deep in macro expansion");
+  if (x.tag() != EXPR::APP) return macsubst_other(h, trace, x, estk, idx, quote);
+  if (quote) {
+    expr u = macsubst(h, false, x.xval1(), estk, idx, quote),
+      v = macsubst(h, false, x.xval2(), estk, idx, quote),
+      w = expr(u, v);
+    w.flags() |= x.flags()&EXPR::PAREN;
+    return w;
+  } else if (is_quote(x.xval1().tag())) {
+    expr u = x.xval1(),
+      v = macsubst(h, false, x.xval2(), estk, idx, true);
+    return expr(u, v);
+  } else if (x.xval1().tag() == symtab.amp_sym().f) {
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = macsubst(0, trace, x.xval2(), estk, idx);
+    return expr(symtab.amp_sym().x, v);
+  } else if (x.xval1().tag() == EXPR::APP &&
+             x.xval1().xval1().tag() == symtab.catch_sym().f) {
+    expr u = macsubst(h, trace, x.xval1().xval2(), estk, idx);
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = macsubst(0, trace, x.xval2(), estk, idx);
+    return expr(symtab.catch_sym().x, u, v);
+  } else {
+    expr u = macsubst(h, trace, x.xval1(), estk, idx);
+    // See whether we're constructing a quoteargs macro call here, in this
+    // case the argument must be quoted to prevent name capture in embedded
+    // macro calls.
+    int32_t f; uint32_t argc = count_args(x, f);
+    env::iterator it = macenv.find(f);
+    quote = it != macenv.end() && argc <= it->second.argc &&
+      quoteargs.find(f) != quoteargs.end();
+    // See whether we're tracing a macro call.
+    trace = trace ||
+      (!trace_skip && mac_tracepoints.find(f) != mac_tracepoints.end());
+    expr v = macsubst(h, trace, x.xval2(), estk, idx, quote);
+    expr w = expr(u, v);
+    w.flags() |= x.flags()&EXPR::PAREN;
+    return macval(h, trace, w, estk, idx);
+  }
+}
+
+expr interpreter::macsubst_other(int32_t h, bool trace, expr x, envstack& estk,
+			   uint8_t idx, bool quote)
+{
   switch (x.tag()) {
   // constants:
   case EXPR::VAR:
@@ -8344,47 +8452,6 @@ expr interpreter::macsubst(int32_t h, bool trace, expr x, envstack& estk,
     }
     return expr(EXPR::MATRIX, us);
   }
-  // application:
-  case EXPR::APP:
-    if (quote) {
-      expr u = macsubst(h, false, x.xval1(), estk, idx, quote),
-	v = macsubst(h, false, x.xval2(), estk, idx, quote),
-	w = expr(u, v);
-      w.flags() |= x.flags()&EXPR::PAREN;
-      return w;
-    } else if (is_quote(x.xval1().tag())) {
-      expr u = x.xval1(),
-	v = macsubst(h, false, x.xval2(), estk, idx, true);
-      return expr(u, v);
-    } else if (x.xval1().tag() == symtab.amp_sym().f) {
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = macsubst(0, trace, x.xval2(), estk, idx);
-      return expr(symtab.amp_sym().x, v);
-    } else if (x.xval1().tag() == EXPR::APP &&
-	       x.xval1().xval1().tag() == symtab.catch_sym().f) {
-      expr u = macsubst(h, trace, x.xval1().xval2(), estk, idx);
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = macsubst(0, trace, x.xval2(), estk, idx);
-      return expr(symtab.catch_sym().x, u, v);
-    } else {
-      expr u = macsubst(h, trace, x.xval1(), estk, idx);
-      // See whether we're constructing a quoteargs macro call here, in this
-      // case the argument must be quoted to prevent name capture in embedded
-      // macro calls.
-      int32_t f; uint32_t argc = count_args(x, f);
-      env::iterator it = macenv.find(f);
-      quote = it != macenv.end() && argc <= it->second.argc &&
-	quoteargs.find(f) != quoteargs.end();
-      // See whether we're tracing a macro call.
-      trace = trace ||
-	(!trace_skip && mac_tracepoints.find(f) != mac_tracepoints.end());
-      expr v = macsubst(h, trace, x.xval2(), estk, idx, quote);
-      expr w = expr(u, v);
-      w.flags() |= x.flags()&EXPR::PAREN;
-      return macval(h, trace, w, estk, idx);
-    }
   // conditionals:
   case EXPR::COND: {
     expr u = macsubst(h, trace, x.xval1(), estk, idx, quote),
@@ -8472,6 +8539,30 @@ expr interpreter::varsubst(expr x, uint8_t offs, uint8_t offs1, uint8_t idx)
   if (x.is_null()) return x;
   if (stackmax > 0 && stackdir*(&test - baseptr) >= stackmax)
     throw err("recursion too deep in macro expansion");
+  if (x.tag() != EXPR::APP) return varsubst_other(x, offs, offs1, idx);
+  if (x.xval1().tag() == symtab.amp_sym().f) {
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = varsubst(x.xval2(), offs, offs1, idx);
+    return expr(symtab.amp_sym().x, v);
+  } else if (x.xval1().tag() == EXPR::APP &&
+             x.xval1().xval1().tag() == symtab.catch_sym().f) {
+    expr u = varsubst(x.xval1().xval2(), offs, offs1, idx);
+    if (++idx == 0)
+      throw err("error in expression (too many nested closures)");
+    expr v = varsubst(x.xval2(), offs, offs1, idx);
+    return expr(symtab.catch_sym().x, u, v);
+  } else {
+    expr u = varsubst(x.xval1(), offs, offs1, idx),
+      v = varsubst(x.xval2(), offs, offs1, idx),
+      w = expr(u, v);
+    w.flags() |= x.flags()&EXPR::PAREN;
+    return w;
+  }
+}
+
+expr interpreter::varsubst_other(expr x, uint8_t offs, uint8_t offs1, uint8_t idx)
+{
   switch (x.tag()) {
   case EXPR::FVAR:
     if (x.vidx() < idx+offs1)
@@ -8509,28 +8600,6 @@ expr interpreter::varsubst(expr x, uint8_t offs, uint8_t offs1, uint8_t idx)
       }
     }
     return expr(EXPR::MATRIX, us);
-  }
-  // application:
-  case EXPR::APP: {
-    if (x.xval1().tag() == symtab.amp_sym().f) {
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = varsubst(x.xval2(), offs, offs1, idx);
-      return expr(symtab.amp_sym().x, v);
-    } else if (x.xval1().tag() == EXPR::APP &&
-	       x.xval1().xval1().tag() == symtab.catch_sym().f) {
-      expr u = varsubst(x.xval1().xval2(), offs, offs1, idx);
-      if (++idx == 0)
-	throw err("error in expression (too many nested closures)");
-      expr v = varsubst(x.xval2(), offs, offs1, idx);
-      return expr(symtab.catch_sym().x, u, v);
-    } else {
-      expr u = varsubst(x.xval1(), offs, offs1, idx),
-	v = varsubst(x.xval2(), offs, offs1, idx),
-	w = expr(u, v);
-      w.flags() |= x.flags()&EXPR::PAREN;
-      return w;
-    }
   }
   // conditionals:
   case EXPR::COND: {
@@ -8919,6 +8988,7 @@ static inline int32_t sym_ttag(int32_t f)
 
 expr interpreter::tagsubst(expr x)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   case EXPR::INT:
@@ -9204,6 +9274,7 @@ expr interpreter::macval(int32_t h, bool trace, expr x,
 expr interpreter::maceval(int32_t h, bool trace,
 			  expr x, envstack& estk, uint8_t idx)
 {
+  check_depth();
   if (x.is_null()) return x;
   switch (x.tag()) {
   // matrix (Pure 0.47+):
@@ -11941,6 +12012,7 @@ void Env::pop()
 
 void Env::build_map(expr x)
 {
+  check_depth();
   // build the maps for a (rhs) expression
   assert(!x.is_null());
   switch (x.tag()) {
@@ -13009,7 +13081,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       argtname[i] = *at;
   }
   // unbox arguments
-  bool temps = false, vtemps = false;
+  bool have_temps = false;
   size_t m = gt->getNumParams();
   for (size_t i = 0; i < n; i++) {
     Value *x = args[i];
@@ -13251,7 +13323,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       phi->addIncoming(ptrv, ptrbb);
       phi->addIncoming(sv, strbb);
       phi->addIncoming(matrixv, matrixbb);
-      unboxed[i] = phi; temps = true; vtemps = true;
+      unboxed[i] = phi; have_temps = true;
       if (type != CharPtrTy)
 	unboxed[i] = b.CreateBitCast(unboxed[i], type);
     } else if (argtname[i] == "short*" || argtname[i] == "int16*" ||
@@ -13318,7 +13390,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       PHINode *phi = phi_node(b, VoidPtrTy, 2);
       phi->addIncoming(ptrv, ptrbb);
       phi->addIncoming(matrixv, matrixbb);
-      unboxed[i] = b.CreateBitCast(phi, type); vtemps = true;
+      unboxed[i] = b.CreateBitCast(phi, type); have_temps = true;
     } else if (argtname[i] == "void**" || argtname[i] == "char**") {
       /* Conversion of symbolic vectors to void** and char**. */
       bool is_char = (argtname[i] == "char**");
@@ -13375,7 +13447,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       phi->addIncoming(ptrv, ptrbb);
       if (is_char) phi->addIncoming(matrixv, matrixbb);
       phi->addIncoming(smatrixv, smatrixbb);
-      unboxed[i] = b.CreateBitCast(phi, type); vtemps = true;
+      unboxed[i] = b.CreateBitCast(phi, type); have_temps = true;
     } else if (argtname[i] == "short**" || argtname[i] == "int16**" ||
 	       argtname[i] == "int**" || argtname[i] == "int32**" ||
 	       argtname[i] == "int64**" ||
@@ -13438,7 +13510,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       PHINode *phi = phi_node(b, VoidPtrTy, 2);
       phi->addIncoming(ptrv, ptrbb);
       phi->addIncoming(matrixv, matrixbb);
-      unboxed[i] = b.CreateBitCast(phi, type); vtemps = true;
+      unboxed[i] = b.CreateBitCast(phi, type); have_temps = true;
     } else if (argtname[i] == "matrix*" || argtname[i] == "dmatrix*" ||
 	       argtname[i] == "cmatrix*" || argtname[i] == "imatrix*") {
       BasicBlock *okbb = basic_block("ok");
@@ -13588,6 +13660,14 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
       b.SetInsertPoint(countbb);
     }
   }
+  // Remember which temporaries exist on entry. Forcing an argument and the
+  // function itself may call other externs, and each call must only free the
+  // temporaries it made.
+  Value *temps = 0;
+  if (have_temps) {
+    Builder b0(bb, bb->begin());
+    temps = b0.CreateCall(module->getFunction("pure_temps"));
+  }
   // For the debugger we create a little dummy environment which provides the
   // information about the external function that we need.
   Env *e = 0;
@@ -13725,8 +13805,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
   } else
     assert(0 && "invalid C type");
   // free temporaries
-  if (temps) b.CreateCall(module->getFunction("pure_free_cstrings"));
-  if (vtemps) b.CreateCall(module->getFunction("pure_free_cvectors"));
+  if (temps) b.CreateCall(module->getFunction("pure_free_temps"), temps);
   if (debugging) {
     Function *f = module->getFunction("pure_debug_redn");
     assert(f);
@@ -13763,8 +13842,7 @@ Function *interpreter::declare_extern(int priv, string name, string restype,
   failedbb->insertInto(f);
   b.SetInsertPoint(failedbb);
   // free temporaries
-  if (temps) b.CreateCall(module->getFunction("pure_free_cstrings"));
-  if (vtemps) b.CreateCall(module->getFunction("pure_free_cvectors"));
+  if (temps) b.CreateCall(module->getFunction("pure_free_temps"), temps);
   // As default, create a cbox for the function symbol and apply that to our
   // parameters. The cbox may be patched up later to become a Pure function.
   // In effect, this allows an external function to be augmented with Pure
@@ -13894,7 +13972,14 @@ pure_expr *interpreter::const_value_invoke(expr x, pure_expr*& e, bool quote)
     ec.sstk_sz = sz;
     return 0;
   } else {
-    pure_expr *res = const_value(x, quote);
+    pure_expr *res;
+    try {
+      res = const_value(x, quote);
+    } catch (err &) {
+      // expression too deep
+      pop_aframe(ec);
+      throw;
+    }
     // normal return
     pop_aframe(ec);
     return res;
@@ -13903,6 +13988,7 @@ pure_expr *interpreter::const_value_invoke(expr x, pure_expr*& e, bool quote)
 
 pure_expr *interpreter::const_value(expr x, bool quote)
 {
+  check_depth();
   switch (x.tag()) {
   // constants:
   case EXPR::INT:
@@ -14846,8 +14932,8 @@ Value *interpreter::builtin_codegen(expr x)
   }
 }
 
-/* XXXKLUDGE: Note that in the short-circuit logical operations
-   (logical_tailcall and logical_funcall below) we need to compile the second
+/* XXXKLUDGE: Note that in the short-circuit logical operations, if they are
+   in tail position (logical_tailcall below), we need to compile the second
    operand x.xval2() twice, causing snafus later if this expression contains a
    'with' subterm. The corresponding FMap then won't be properly reset after
    the first compile, tripping an assertion when codegen() is invoked on the
@@ -14864,6 +14950,12 @@ bool interpreter::logical_tailcall(int32_t tag, uint32_t n, expr x,
 {
   if (n != 2 || (tag != symtab.or_sym().f && tag != symtab.and_sym().f))
     return false;
+  // The code size is quadratic in the length of a chain of these, since the
+  // second operand is compiled twice. Give up the tail call in a long chain.
+  int32_t f = tag; uint32_t len = 0;
+  for (expr y = x; n == 2 && (f == symtab.or_sym().f || f == symtab.and_sym().f);
+       y = y.xval2(), n = count_args(y, f))
+    if (++len > 16) return false;
   bool is_or = tag == symtab.or_sym().f;
   Env& e = act_env();
   Builder& b = act_builder();
@@ -14901,6 +14993,8 @@ Value *interpreter::logical_funcall(int32_t tag, uint32_t n, expr x)
   BasicBlock *nokbb = basic_block("nok");
   BasicBlock *endbb = basic_block("end");
   BasicBlock *failedbb = basic_block("failed");
+  BasicBlock *evalbb = basic_block("eval");
+  BasicBlock *applbb = basic_block("appl");
   Value *u0 = codegen(x.xval1().xval2()), *u = get_int_check(u0, failedbb);
   Value *condv = b.CreateICmpNE(u, Zero, "cond");
   if (is_or)
@@ -14913,20 +15007,31 @@ Value *interpreter::logical_funcall(int32_t tag, uint32_t n, expr x)
   b.CreateBr(endbb);
   nokbb->insertInto(e.f);
   b.SetInsertPoint(nokbb);
-  Value *nokval = codegen(x.xval2());
-  b.CreateBr(endbb);
-  nokbb = b.GetInsertBlock();
+  b.CreateBr(evalbb);
   failedbb->insertInto(e.f);
   b.SetInsertPoint(failedbb);
-  Value *failedval = call(tag, u0, codegen(x.xval2()));
+  b.CreateBr(evalbb);
+  // The second operand is needed in either case. Compile it only once, or the
+  // code size would double with each operand in a chain of these.
+  evalbb->insertInto(e.f);
+  b.SetInsertPoint(evalbb);
+  PHINode *failedv = phi_node(b, int1_type(), 2, "failed");
+  failedv->addIncoming(b.getFalse(), nokbb);
+  failedv->addIncoming(b.getTrue(), failedbb);
+  Value *val = codegen(x.xval2());
+  evalbb = b.GetInsertBlock();
+  b.CreateCondBr(failedv, applbb, endbb);
+  applbb->insertInto(e.f);
+  b.SetInsertPoint(applbb);
+  Value *applval = call(tag, u0, val);
   b.CreateBr(endbb);
-  failedbb = b.GetInsertBlock();
+  applbb = b.GetInsertBlock();
   endbb->insertInto(e.f);
   b.SetInsertPoint(endbb);
   PHINode *phi = phi_node(b, ExprPtrTy, 3, "fi");
   phi->addIncoming(okval, okbb);
-  phi->addIncoming(nokval, nokbb);
-  phi->addIncoming(failedval, failedbb);
+  phi->addIncoming(val, evalbb);
+  phi->addIncoming(applval, applbb);
   return phi;
 }
 
@@ -15536,6 +15641,117 @@ Value *interpreter::matrix_codegen(expr x)
 Value *interpreter::codegen(expr x, bool quote)
 {
   if (x.is_null()) return NullExprPtr;
+  return (x.tag() == EXPR::APP) ? app_codegen(x, quote) :
+    other_codegen(x, quote);
+}
+
+/* Code generation can't check the stack, since it can't be abandoned half way.
+   It must use less stack for each level of nested applications than the passes
+   before it, which do. So the cases that need large stack frames are in
+   functions of their own. */
+
+Value *interpreter::app_codegen(expr x, bool quote)
+{
+#if LIST_OPT>0
+  {
+    // special code for lists and tuples
+    Value *w = list_codegen(x, quote);
+    if (w) return w;
+  }
+#endif
+  if (quote) {
+    // quoted function application
+    Value *u = codegen(x.xval1(), true), *v = codegen(x.xval2(), true);
+    return applc(u, v);
+  } else if (x.ttag() != 0) {
+    // inlined unboxed builtin int/float operations
+    assert(x.ttag() == EXPR::INT || x.ttag() == EXPR::DBL);
+    if (x.ttag() == EXPR::INT)
+      return ibox(builtin_codegen(x));
+    else
+      return dbox(builtin_codegen(x));
+  } else {
+    /* Optimization of saturated applications. It is safe to emit a direct
+       call for these if the head of the application is a symbol denoting
+       either an external C function, a local function, or a global function
+       which is called recursively (i.e., inside its own definition). Note
+       that if a global symbol is applied outside its own definition, we
+       *always* have to box it even if it is currently known to be a
+       function, since the definition may change at any time in an
+       interactive session. */
+    expr f; uint32_t n = count_args(x, f);
+    Value *v; Env *e;
+    if (f.tag() == EXPR::FVAR && (v = funcall(f.vtag(), f.vidx(), n, x)))
+      // local function call
+      return v;
+    else if (f.tag() > 0 && (v = logical_funcall(f.tag(), n, x)))
+      // built-in short-circuit ops (&& and ||)
+      return v;
+    else if (f.tag() > 0 && (v = external_funcall(f.tag(), n, x)))
+      // external function call
+      return v;
+    else if (f.tag() > 0 && (e = find_stacked(f.tag())) &&
+	     (v = funcall(e, n, x)))
+      // recursive call to a global function
+      return v;
+    else if (n == 2 && f.tag() == symtab.seq_sym().f) {
+      // sequence operator
+      Value *u = codegen(x.xval1().xval2());
+      act_builder().CreateCall(module->getFunction("pure_freenew"), u);
+      return codegen(x.xval2());
+    } else if (n == 1 && is_quote(f.tag())) {
+      // quoted subterm
+      return codegen(x.xval2(), true);
+    } else if ((n == 1 && f.tag() == symtab.amp_sym().f) ||
+	       (n == 2 && f.tag() == symtab.catch_sym().f)) {
+      return thunk_codegen(x, n);
+    } else {
+      // ordinary function application
+      Value *u = codegen(x.xval1()), *v = codegen(x.xval2());
+      return apply(u, v);
+    }
+  }
+}
+
+Value *interpreter::thunk_codegen(expr x, uint32_t n)
+{
+  if (n == 1) {
+    // create a thunk (parameterless anonymous closure)
+    expr y = x.xval2();
+    Env& act = act_env();
+    assert(act.fmap.act().find(-x.hash()) != act.fmap.act().end());
+    Env& e = *act.fmap.act()[-x.hash()];
+    push("&", &e);
+    fun_prolog("anonymous");
+    e.CreateRet(codegen(y));
+    fun_finish();
+    pop(&e);
+    Value *body = fbox(e);
+    return body;
+  } else {
+    // catch an exception; create a little anonymous closure to be called
+    // through pure_catch()
+    expr h = x.xval1().xval2(), y = x.xval2();
+    Env& act = act_env();
+    assert(act.fmap.act().find(-x.hash()) != act.fmap.act().end());
+    Env& e = *act.fmap.act()[-x.hash()];
+    push("catch", &e);
+    fun_prolog("anonymous");
+    e.CreateRet(codegen(y));
+    fun_finish();
+    pop(&e);
+    Value *handler = codegen(h), *body = fbox(e);
+    vector<Value*> argv;
+    argv.push_back(Two);
+    argv.push_back(handler);
+    argv.push_back(body);
+    act_env().CreateCall(module->getFunction("pure_new_args"), argv);
+    return call("pure_catch", handler, body);
+  }
+}
+
+Value *interpreter::other_codegen(expr x, bool quote)
+{
   switch (x.tag()) {
   // local variable:
   case EXPR::VAR:
@@ -15612,96 +15828,6 @@ Value *interpreter::codegen(expr x, bool quote)
     }
     return act_env().CreateCall(row_fun, us);
   }
-  // application:
-  case EXPR::APP:
-#if LIST_OPT>0
-    {
-      // special code for lists and tuples
-      Value *w = list_codegen(x, quote);
-      if (w) return w;
-    }
-#endif
-    if (quote) {
-      // quoted function application
-      Value *u = codegen(x.xval1(), true), *v = codegen(x.xval2(), true);
-      return applc(u, v);
-    } else if (x.ttag() != 0) {
-      // inlined unboxed builtin int/float operations
-      assert(x.ttag() == EXPR::INT || x.ttag() == EXPR::DBL);
-      if (x.ttag() == EXPR::INT)
-	return ibox(builtin_codegen(x));
-      else
-	return dbox(builtin_codegen(x));
-    } else {
-      /* Optimization of saturated applications. It is safe to emit a direct
-	 call for these if the head of the application is a symbol denoting
-	 either an external C function, a local function, or a global function
-	 which is called recursively (i.e., inside its own definition). Note
-	 that if a global symbol is applied outside its own definition, we
-	 *always* have to box it even if it is currently known to be a
-	 function, since the definition may change at any time in an
-	 interactive session. */
-      expr f; uint32_t n = count_args(x, f);
-      Value *v; Env *e;
-      if (f.tag() == EXPR::FVAR && (v = funcall(f.vtag(), f.vidx(), n, x)))
-	// local function call
-	return v;
-      else if (f.tag() > 0 && (v = logical_funcall(f.tag(), n, x)))
-	// built-in short-circuit ops (&& and ||)
-	return v;
-      else if (f.tag() > 0 && (v = external_funcall(f.tag(), n, x)))
-	// external function call
-	return v;
-      else if (f.tag() > 0 && (e = find_stacked(f.tag())) &&
-	       (v = funcall(e, n, x)))
-	// recursive call to a global function
-	return v;
-      else if (n == 2 && f.tag() == symtab.seq_sym().f) {
-	// sequence operator
-	Value *u = codegen(x.xval1().xval2());
-	act_builder().CreateCall(module->getFunction("pure_freenew"), u);
-	return codegen(x.xval2());
-      } else if (n == 1 && is_quote(f.tag())) {
-	// quoted subterm
-	return codegen(x.xval2(), true);
-      } else if (n == 1 && f.tag() == symtab.amp_sym().f) {
-	// create a thunk (parameterless anonymous closure)
-	expr y = x.xval2();
-	Env& act = act_env();
-	assert(act.fmap.act().find(-x.hash()) != act.fmap.act().end());
-	Env& e = *act.fmap.act()[-x.hash()];
-	push("&", &e);
-	fun_prolog("anonymous");
-	e.CreateRet(codegen(y));
-	fun_finish();
-	pop(&e);
-	Value *body = fbox(e);
-	return body;
-      } else if (n == 2 && f.tag() == symtab.catch_sym().f) {
-	// catch an exception; create a little anonymous closure to be called
-	// through pure_catch()
-	expr h = x.xval1().xval2(), y = x.xval2();
-	Env& act = act_env();
-	assert(act.fmap.act().find(-x.hash()) != act.fmap.act().end());
-	Env& e = *act.fmap.act()[-x.hash()];
-	push("catch", &e);
-	fun_prolog("anonymous");
-	e.CreateRet(codegen(y));
-	fun_finish();
-	pop(&e);
-	Value *handler = codegen(h), *body = fbox(e);
-	vector<Value*> argv;
-	argv.push_back(Two);
-	argv.push_back(handler);
-	argv.push_back(body);
-	act_env().CreateCall(module->getFunction("pure_new_args"), argv);
-	return call("pure_catch", handler, body);
-      } else {
-	// ordinary function application
-	Value *u = codegen(x.xval1()), *v = codegen(x.xval2());
-	return apply(u, v);
-      }
-    }
   // conditional:
   case EXPR::COND:
     return cond(x.xval1(), x.xval2(), x.xval3());
@@ -15769,7 +15895,7 @@ Value *interpreter::codegen(expr x, bool quote)
       if (act.fmap.act().find(ftag) == act.fmap.act().end()) {
 	/* XXXPANIC: We've lost our function environment. This will happen, in
 	   particular, if we're the second operand of a short-circuit logical
-	   expression (cf. logical_tailcall and logical_funcall), in which
+	   expression in tail position (cf. logical_tailcall), in which
 	   case we'll be asked to compile the same expression twice which
 	   messes up the FMap actidx. It's hard to detect that situation in
 	   advance, so we just deal with it right on the spot. Presumably we

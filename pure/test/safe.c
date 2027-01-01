@@ -233,6 +233,8 @@ int main(void)
   evals_ok("x when y = ; leak4 = 1; z end");
   evals_ok("x + \"a\n; leak5 = 1");
   evals_ok("\n#! --else\nleak6 = 1");
+  evals_ok("val \"(x + ; leak1 = 1; x)\"");
+  evals_ok("val \"1\\n#! --defined leak2\"");
   check(evals_to("[leak1,leak2,leak3,leak4,leak5,leak6]",
 		 "[leak1,leak2,leak3,leak4,leak5,leak6]"),
 	"armed: no global was defined behind the host's back");
@@ -257,6 +259,21 @@ int main(void)
 	"armed: subdiag of the smallest int returns");
   check(evals_ok("1L >> (-2147483647-1)"),
 	"armed: a bigint shift by the smallest int returns");
+
+  /* Source nested too deeply for the stack is an error, not a crash. */
+  {
+    char here, *deep = malloc(100002);
+    pure_set_stack_limit(&here, 1024*1024);
+    memset(deep, '[', 50000); deep[50000] = '1';
+    memset(deep+50001, ']', 50000); deep[100001] = 0;
+    check(!evals_ok(deep), "armed: a list nested 50000 deep is an error");
+    deep[0] = 'x';
+    for (int i = 1; i < 60000; i += 2) { deep[i] = '+'; deep[i+1] = 'x'; }
+    deep[60001] = 0;
+    check(!evals_ok(deep), "armed: a sum of 30000 terms is an error");
+    free(deep);
+    check(evals_to("1+1", "2"), "armed: the interpreter still works");
+  }
 
   /* sentry does not bind in a safe interpreter, so no finalizer can run. */
   check(!reaches_c("sentry (\\_ -> throw 1) 1"),
