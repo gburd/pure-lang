@@ -288,7 +288,11 @@ LIBS="$save_LIBS"
 dnl How to get the pthread library.
 AX_PTHREAD
 dnl iconv and nl_langinfo need special treatment (macros by Bruno Haible).
+dnl Check iconv with the C++ compiler, which is what uses it. On illumos g++
+dnl defines _XOPEN_SOURCE, and then the prototype differs from the one in C.
+AC_LANG_PUSH([C++])
 AM_ICONV
+AC_LANG_POP([C++])
 if test "$am_cv_func_iconv" != yes; then
   AC_MSG_ERROR([Cannot find iconv, please install GNU libiconv.])
 fi
