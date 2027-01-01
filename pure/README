@@ -101,9 +101,8 @@ Please see the INSTALL file for detailed instructions. On most Unix-like
 systems, `./configure --enable-release && make && sudo make install` should do
 the trick. This requires GNU make and g++ or clang++. For other setups, you'll
 probably have to fiddle with the Makefile and the sources. You'll also need
-LLVM for the compiler backend. LLVM versions from 2.5 up to 3.5 are supported
-right now (we recommend LLVM 3.0 or later; note that LLVM 3.6 and later are
-*not* supported yet).
+LLVM for the compiler backend. LLVM 20.1 or later is required, and versions up
+to 23 have been tested.
 
 After installing the interpreter, you should also install the online
 documentation to make the `help` command work in the interpreter. If you have
