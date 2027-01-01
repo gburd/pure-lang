@@ -25,6 +25,12 @@ Pure work with current versions of LLVM and doesn't change the language.
 - Pure can be built with Microsoft Visual C++, using CMake. The batch compiler
   doesn't work in that build.
 
+- The add-on modules build on current systems. pure-gsl has a new gsl::linalg
+  module with a Cholesky decomposition and solver.
+
+- The LLVM programs needed for inline code are found without setting the PATH
+  on Debian and Ubuntu.
+
 Bug fixes:
 
 - Scans of empty matrices and matrix slices could corrupt the heap or return
@@ -39,6 +45,10 @@ Bug fixes:
   freed the strings passed to that one.
 
 - val on a string with a syntax error ran the code after the next semicolon.
+
+- Source passed to val or eval while evalcmd runs can't execute interactive
+  commands any more, and val refuses pragmas. Only the source passed to evalcmd
+  itself can contain commands.
 
 - Source nested too deeply for the stack is reported as an error. Long sums and
   lists also need less stack than before.

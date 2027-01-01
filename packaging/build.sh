@@ -50,8 +50,8 @@ alpine)
   cd "$build"
   su builder -c "abuild-keygen -an && abuild checksum"
   find /home/builder -name '*.rsa.pub' -exec cp {} /etc/apk/keys \;
-  su builder -c "abuild -r"
-  find /home/builder/packages -name '*.apk' -exec cp {} "$out" \;
+  su builder -c "REPODEST=$build/packages abuild -r"
+  find "$build"/packages -name '*.apk' -exec cp {} "$out" \;
   apk add --allow-untrusted "$out"/pure-lang-"$version"-*.apk
   ;;
 arch)
