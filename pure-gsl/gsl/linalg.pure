@@ -41,7 +41,8 @@ public
       right-hand side ``b`` (an n-vector, i.e. a 1-by-n or n-by-1 matrix).
       Returns ``x`` as an n-vector (1-by-n matrix). Equivalent to
       ``cholesky a`` followed by the triangular solves, but done in one GSL
-      call. Throws ``gsl::linalg::not_spd`` if ``a`` is not SPD.
+      call. Throws ``gsl::linalg::not_spd`` if ``a`` is not SPD, and
+      ``gsl::linalg::solve_failed`` if ``a`` is empty or ``b`` is not an n-vector.
 */
 
 cholesky a::matrix        = wrap_gsl_linalg_cholesky_decomp (dmatrix a);
