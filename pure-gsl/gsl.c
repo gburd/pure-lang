@@ -494,6 +494,10 @@ pure_expr* wrap_gsl_multifit_linear(gsl_matrix* X, gsl_matrix* y)
 pure_expr *wrap_gsl_linalg_cholesky_decomp(gsl_matrix *A)
 {
   size_t n = A->size1;
+  if (A->size2 != n) {
+    pure_throw(pure_symbol(pure_sym("gsl::linalg::not_spd")));
+    return 0;
+  }
   gsl_matrix *L = gsl_matrix_alloc(n, n);
   gsl_matrix_memcpy(L, A);
   int status = gsl_linalg_cholesky_decomp1(L);
@@ -513,6 +517,15 @@ pure_expr *wrap_gsl_linalg_cholesky_decomp(gsl_matrix *A)
 pure_expr *wrap_gsl_linalg_cholesky_solve(gsl_matrix *A, gsl_matrix *b)
 {
   size_t n = A->size1;
+  if (A->size2 != n) {
+    pure_throw(pure_symbol(pure_sym("gsl::linalg::not_spd")));
+    return 0;
+  }
+  /* The BLAS calls abort() on an empty system. */
+  if (n == 0 || (b->size1 != 1 && b->size2 != 1) || b->size1*b->size2 != n) {
+    pure_throw(pure_symbol(pure_sym("gsl::linalg::solve_failed")));
+    return 0;
+  }
   gsl_matrix *L = gsl_matrix_alloc(n, n);
   gsl_matrix_memcpy(L, A);
   int status = gsl_linalg_cholesky_decomp1(L);
