@@ -6212,7 +6212,8 @@ pure_expr *pure_call(pure_expr *x)
 
 static pure_expr *pure_force_internal(pure_expr *x);
 
-static pure_expr *pure_forcex(pure_expr *x, pure_expr **_e)
+extern "C"
+pure_expr *pure_forcex(pure_expr *x, pure_expr **_e)
 {
   pure_try_call(pure_force_internal(x));
 }
@@ -10773,7 +10774,7 @@ pure_expr *blob_crc(pure_expr *x)
 }
 
 extern "C"
-uint32_t matrix_size(pure_expr *x)
+size_t matrix_size(pure_expr *x)
 {
   switch (x->tag) {
   case EXPR::MATRIX: {

@@ -1045,6 +1045,10 @@ pure_expr *pure_apply(pure_expr *x, pure_expr *y);
 
 pure_expr *pure_force(pure_expr *x);
 
+/* Like pure_force, but catches and reports an exception like pure_appx does. */
+
+pure_expr *pure_forcex(pure_expr *x, pure_expr **e);
+
 /* Activation records (exceptions and indirect tail calls). */
 
 typedef struct _pure_aframe {
@@ -1507,7 +1511,7 @@ pure_expr *blob_crc(pure_expr *x);
    symbolic, 1 = double, 2 = complex, 3 = integer matrix; -1 is returned if
    the given object is not a matrix). */
 
-uint32_t matrix_size(pure_expr *x);
+size_t matrix_size(pure_expr *x);
 pure_expr *matrix_dim(pure_expr *x);
 uint32_t matrix_stride(pure_expr *x);
 int32_t matrix_type(pure_expr *x);
