@@ -212,7 +212,10 @@ blank  [ \t\f\v\r]
 [\n]+      mylloc->lines(yyleng); mylloc->step();
 
 ^"\020(chdir \"".* {
-  if (interp.texmacs) {
+  if (!interp.texmacs) {
+    yyless(0); mylloc_update();
+    BEGIN(rescan); break;
+  } else {
     const char *s = yytext+1+strlen("(chdir \""), *t = s;
     char *buf = (char*)malloc(strlen(s)+1), *bufp = buf;
     while (*t && *t != '"') {
@@ -232,7 +235,10 @@ blank  [ \t\f\v\r]
   mylloc->lines(-1);
 }
 ^"\020(complete \"".* {
-  if (interp.texmacs) {
+  if (!interp.texmacs) {
+    yyless(0); mylloc_update();
+    BEGIN(rescan); break;
+  } else {
     char *s = yytext+1+strlen("(complete \""), *t = s,
       *buf = (char*)malloc(strlen(s)+1), *bufp = buf;
     while (*t && *t != '"') {
