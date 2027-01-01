@@ -339,9 +339,10 @@ if test "$llvm_major" -lt 20 2>/dev/null || \
   AC_MSG_ERROR([LLVM >= 20.1 is required, but found ${llvm_version}.])
 fi
 
-dnl Some systems have the LLVM tools under /usr/lib/llvm-${llvm_version}/bin.
-if test -z "${TOOL_PREFIX}" -a -x "/usr/lib/llvm-${llvm_version}/bin/opt"; then
-  TOOL_PREFIX="/usr/lib/llvm-${llvm_version}/bin/"
+dnl The LLVM tools may not be on the PATH, e.g., on Debian and Ubuntu.
+llvm_bindir="`$LLVMCONF --bindir`"
+if test -z "${TOOL_PREFIX}" -a -x "${llvm_bindir}/opt"; then
+  TOOL_PREFIX="${llvm_bindir}/"
 fi
 AC_SUBST(TOOL_PREFIX)
 AC_DEFINE_UNQUOTED(TOOL_PREFIX, "${TOOL_PREFIX}", [Define to the prefix under which the LLVM toolchain is installed.])
