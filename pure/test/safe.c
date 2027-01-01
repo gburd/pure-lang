@@ -173,7 +173,12 @@ int main(void)
   check(evals_ok("using math; 1%2"), "setup: load the math module");
   /* A host module of the kind a host might load: one extern returns a real
      address, one takes a raw pointer, one takes a string. */
-  check(evals_ok("extern void *aligned_alloc(size_t, size_t) = host_ptr;"
+#ifdef _WIN32
+#define ALIGNED_ALLOC "_aligned_malloc"
+#else
+#define ALIGNED_ALLOC "aligned_alloc"
+#endif
+  check(evals_ok("extern void *" ALIGNED_ALLOC "(size_t, size_t) = host_ptr;"
 		 " extern size_t strnlen(void*, size_t) = host_raw;"
 		 " extern int strlen(char*) = host_str;"
 		 " let hp = host_ptr 16 32; pointerp hp"),
