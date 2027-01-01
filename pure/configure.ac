@@ -322,7 +322,7 @@ if test $fastcc = yes; then
 fi
 
 dnl Check for LLVM (require LLVM 20.1 or later).
-AC_CHECK_PROGS(LLVMCONF,[${llvm_config_pre} llvm-config-22 llvm-config-21 llvm-config-20 llvm-config],no,"$PATH:/")
+AC_CHECK_PROGS(LLVMCONF,[${llvm_config_pre} llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config],no,"$PATH:/")
 if test "$LLVMCONF" = no; then
   AC_MSG_ERROR([Cannot find LLVM.])
 fi
