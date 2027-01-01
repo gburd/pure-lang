@@ -217,6 +217,14 @@ add_custom_command(TARGET embed POST_BUILD
     ${CMAKE_CURRENT_BINARY_DIR}/test/embed.d/run
   COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:libpure>
     ${CMAKE_CURRENT_BINARY_DIR}/test/embed.d/lib/)
+add_executable(safe test/safe.c)
+target_link_libraries(safe PRIVATE libpure)
+# The test gives Pure 1 MB of stack, which is all a Windows program has by
+# default.
+target_link_options(safe PRIVATE /STACK:8388608)
+add_test(NAME safe COMMAND safe)
+set_tests_properties(safe PROPERTIES
+  ENVIRONMENT "PURELIB=${CMAKE_CURRENT_SOURCE_DIR}/lib")
 add_executable(dlopen test/dlopen.c)
 target_link_libraries(dlopen PRIVATE PThreads4W::PThreads4W)
 add_test(NAME embed COMMAND embed
@@ -228,7 +236,7 @@ set_tests_properties(dlopen PROPERTIES
   ENVIRONMENT "PURELIB=${CMAKE_CURRENT_SOURCE_DIR}/lib")
 
 add_custom_target(check
-  COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -E "^(embed|dlopen)$$"
+  COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -E "^(embed|dlopen|safe)$$"
   DEPENDS pure USES_TERMINAL)
 add_custom_target(check-embed
   COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -R "^embed$$"
@@ -236,6 +244,9 @@ add_custom_target(check-embed
 add_custom_target(check-dlopen
   COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -R "^dlopen$$"
   DEPENDS dlopen libpure USES_TERMINAL)
+add_custom_target(check-safe
+  COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -R "^safe$$"
+  DEPENDS safe USES_TERMINAL)
 
 # Installation.
 install(TARGETS pure libpure
